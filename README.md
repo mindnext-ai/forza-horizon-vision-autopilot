@@ -43,16 +43,24 @@
 - Python 3.10+，PyTorch(CUDA)，OpenCV（Windows 10/11）。
 - 各子项目依赖见其目录下的 `requirements.txt`。
 
-## 数据与权重说明
+## 数据集与训练权重（Hugging Face）
 
-以下内容 **未包含** 在仓库中：
+由于体积远超 GitHub 限制，数据集与训练权重托管在 Hugging Face：
 
-- `data/dataset*` —— 采集的训练数据集（GB 级）。
-- `data/models/` —— 训练权重与检查点（GB 级）。
+- 🤗 **训练权重（Model）**：https://huggingface.co/LittleTech/forza-horizon-vision-autopilot
+- 🤗 **数据集（Dataset）**：https://huggingface.co/datasets/LittleTech/forza-horizon-vision-autopilot-dataset
+
+数据集以 **packed 形式**（`images_packed_320x180.bin` + `offsets.npy` + `paths.json` + `index.csv`）提供，
+与逐张图片等价；其中超大的 `.bin` 为规避上传限制被切分为 `.partNN` 分卷，下载后按
+`ls images_packed_320x180.bin.part* | sort | xargs cat > images_packed_320x180.bin` 重组即可。
+
+以下内容 **不在本 GitHub 仓库中**：
+
+- `data/dataset*` —— 采集的训练数据集（GB 级，见上方 HF 数据集）。
+- `data/models/` —— 训练权重与检查点（GB 级，见上方 HF 模型）。
 - `openpilot/` —— 第三方 openpilot 源码克隆（体积大，含 LFS 对象，请从其官方仓库获取）。
 
-如需复现，请按 `fh4-data-collection-guide/` 与 `training-guide/` 自行采集数据并训练，或从
-ModelScope 数据集（`yuyuggg/ForzaHorizon6`）获取。
+复现流程见 `fh4-data-collection-guide/` 与 `training-guide/`。
 
 ## License
 

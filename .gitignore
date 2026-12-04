@@ -48,3 +48,8 @@ Desktop.ini
 
 # ===== Logs (keep the curated 日志.txt at root; ignore generated logs) =====
 *.log
+
+# ===== Local HF upload tooling (not part of the project) =====
+/hfnode/
+/hf_upload.py
+/CON
