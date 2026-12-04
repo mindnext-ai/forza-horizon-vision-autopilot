@@ -1,0 +1,1268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FH6 VisionAI · 实时仪表盘</title>
+  <style>
+    :root {
+      --bg: #080b11;
+      --panel: #111722;
+      --panel2: #0d121b;
+      --line: #1e2735;
+      --tx: #e6edf3;
+      --tx2: #8593a6;
+      --tx3: #5a6879;
+      --grn: #3ddc84;
+      --cyan: #4dd2ff;
+      --amb: #ffb648;
+      --red: #ff4d5e;
+      --vio: #a78bfa;
+      --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    }
+
+    * {
+      box-sizing: border-box
+    }
+
+    html,
+    body {
+      height: 100%
+    }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(1200px 700px at 20% -10%, #141d2b 0%, transparent 60%),
+        radial-gradient(900px 600px at 110% 10%, #131a29 0%, transparent 55%), var(--bg);
+      color: var(--tx);
+      font-family: "Segoe UI", -apple-system, "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 16px;
+      overflow-x: hidden;
+    }
+
+    .wrap {
+      max-width: 1720px;
+      margin: 0 auto;
+      padding: 14px 18px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px
+    }
+
+    /* ---------- header ---------- */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px
+    }
+
+    .brand b {
+      font-size: 20px;
+      letter-spacing: .5px
+    }
+
+    .brand span {
+      color: var(--tx3);
+      font-size: 13.5px;
+      font-family: var(--mono)
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 99px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      font-size: 14px;
+      color: var(--tx2)
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 99px;
+      background: var(--tx3);
+      box-shadow: 0 0 0 0 currentColor
+    }
+
+    .dot.on {
+      background: var(--grn);
+      box-shadow: 0 0 10px var(--grn)
+    }
+
+    .dot.warn {
+      background: var(--amb);
+      box-shadow: 0 0 10px var(--amb)
+    }
+
+    .dot.off {
+      background: var(--red);
+      box-shadow: 0 0 10px var(--red)
+    }
+
+    .pill.hot {
+      border-color: #2c4a35;
+      background: #0f1c15;
+      color: var(--grn)
+    }
+
+    .spacer {
+      flex: 1
+    }
+
+    /* ---------- readouts ---------- */
+    .speedbox {
+      display: flex;
+      align-items: flex-end;
+      gap: 14px
+    }
+
+    .speedbox .big {
+      font-family: var(--mono);
+      font-size: 56px;
+      line-height: .9;
+      font-weight: 600;
+      letter-spacing: -1px;
+      font-variant-numeric: tabular-nums
+    }
+
+    .speedbox .unit {
+      color: var(--tx3);
+      font-size: 14px;
+      padding-bottom: 5px
+    }
+
+    .gear {
+      font-family: var(--mono);
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--cyan);
+      min-width: 42px;
+      text-align: center;
+      padding-bottom: 2px
+    }
+
+    .rpmwrap {
+      width: 210px;
+      padding-bottom: 8px
+    }
+
+    .rpmbar {
+      height: 6px;
+      border-radius: 99px;
+      background: #151c28;
+      overflow: hidden;
+      border: 1px solid var(--line)
+    }
+
+    .rpmbar i {
+      display: block;
+      height: 100%;
+      width: 0;
+      border-radius: 99px;
+      background: linear-gradient(90deg, var(--cyan), var(--grn) 55%, var(--amb) 78%, var(--red));
+      transition: width .06s linear
+    }
+
+    /* ---------- grid ---------- */
+    .grid {
+      display: grid;
+      grid-template-columns: 360px 390px minmax(380px, 1fr);
+      gap: 14px;
+      align-items: stretch
+    }
+
+    .card {
+      background: linear-gradient(180deg, var(--panel) 0%, var(--panel2) 100%);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px 16px 16px;
+      box-shadow: 0 10px 30px -18px #000, inset 0 1px 0 #ffffff08;
+      display: flex;
+      flex-direction: column
+    }
+
+    .card h3 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: var(--tx3);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap
+    }
+
+    .card h3 em {
+      font-style: normal;
+      color: var(--tx3);
+      letter-spacing: 0;
+      text-transform: none;
+      font-size: 13px
+    }
+
+    .col-a {
+      display: flex;
+      flex-direction: column;
+      gap: 14px
+    }
+
+    /* ---------- steering ---------- */
+    .wheel-svg {
+      width: 100%;
+      max-width: 270px;
+      margin: 0 auto;
+      display: block
+    }
+
+    .steer-num {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 8px
+    }
+
+    .kv {
+      flex: 1;
+      text-align: center
+    }
+
+    .kv label {
+      display: block;
+      font-size: 12px;
+      color: var(--tx3);
+      letter-spacing: .6px;
+      margin-bottom: 3px
+    }
+
+    .kv b {
+      font-family: var(--mono);
+      font-size: 19px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums
+    }
+
+    .bipolar {
+      height: 8px;
+      border-radius: 99px;
+      background: #151c28;
+      border: 1px solid var(--line);
+      position: relative;
+      margin-top: 10px;
+      overflow: hidden
+    }
+
+    .bipolar .mid {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: #2c3646
+    }
+
+    .bipolar i {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: var(--cyan);
+      border-radius: 99px
+    }
+
+    .bipolar u {
+      position: absolute;
+      top: -3px;
+      width: 2px;
+      height: 14px;
+      background: var(--amb);
+      border-radius: 2px
+    }
+
+    /* ---------- pedals ---------- */
+    .pedals {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px
+    }
+
+    .pedal {
+      background: #0b0f17;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 8px 8px;
+      position: relative
+    }
+
+    .pedal .ptitle {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px
+    }
+
+    .pedal .ptitle span {
+      font-size: 13px;
+      letter-spacing: .8px;
+      color: var(--tx2)
+    }
+
+    .pedal .ptitle b {
+      font-family: var(--mono);
+      font-size: 18px;
+      font-variant-numeric: tabular-nums
+    }
+
+    .pedal svg {
+      display: block;
+      width: 100%
+    }
+
+    .pedal .cmdline {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--tx3);
+      text-align: right;
+      margin-top: 3px
+    }
+
+    /* ---------- car ---------- */
+    .car-svg {
+      width: 100%;
+      max-width: 470px;
+      margin: 0 auto;
+      display: block;
+      flex: 1
+    }
+
+    .legend {
+      display: flex;
+      gap: 16px;
+      justify-content: center;
+      font-size: 12.5px;
+      color: var(--tx3);
+      margin-top: 8px;
+      flex-wrap: wrap
+    }
+
+    .legend i {
+      display: inline-block;
+      width: 16px;
+      height: 3px;
+      border-radius: 2px;
+      vertical-align: middle;
+      margin-right: 6px
+    }
+
+    /* ---------- canvas panels ---------- */
+    .canvas-host {
+      position: relative;
+      flex: 1;
+      min-height: 300px
+    }
+
+    .canvas-host canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%
+    }
+
+    .wide {
+      grid-column: 1/-1
+    }
+
+    .chart-host {
+      position: relative;
+      height: 240px
+    }
+
+    .chart-host canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%
+    }
+
+    .hint {
+      color: var(--tx3);
+      font-size: 13px;
+      font-family: var(--mono)
+    }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: #080b11cc;
+      backdrop-filter: blur(3px);
+      z-index: 50;
+      text-align: center
+    }
+
+    .overlay.show {
+      display: flex
+    }
+
+    .overlay div {
+      max-width: 460px
+    }
+
+    .overlay h2 {
+      margin: 0 0 8px;
+      font-size: 18px
+    }
+
+    .overlay p {
+      color: var(--tx2);
+      line-height: 1.7;
+      font-size: 13px
+    }
+
+    .overlay code {
+      font-family: var(--mono);
+      background: #131a26;
+      border: 1px solid var(--line);
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: var(--cyan);
+      font-size: 12px
+    }
+
+    /* ---------- 竖版布局(录制用 865×1440) ----------
+       转向+踏板 一行 / 车辆俯视+航点 一行(吃掉剩余高度) / 滑移时序 垫底,
+       整页正好填满视口高度, 不出滚动条。
+       必须放在样式表末尾: 媒体查询不增加优先级, 写在前面会被后面的同名规则覆盖。 */
+    @media (max-width:1180px) {
+      .wrap {
+        min-height: 100vh;
+        padding: 12px 14px 14px;
+        gap: 12px
+      }
+
+      .grid {
+        flex: 1;
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        gap: 12px
+      }
+
+      .col-a {
+        grid-column: 1/-1;
+        flex-direction: row;
+        gap: 12px
+      }
+
+      .col-a>.card {
+        flex: 1;
+        min-width: 0
+      }
+
+      .wheel-svg {
+        max-width: 225px
+      }
+
+      .car-svg {
+        max-width: none
+      }
+
+      .canvas-host {
+        min-height: 0
+      }
+
+      .chart-host {
+        height: 230px
+      }
+
+      .brand span {
+        max-width: 230px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap
+      }
+
+      /* 两行页眉: 第一行 品牌 ←→ 车速, 第二行 状态灯。
+         靠 order 重排, 让 spacer 把车速顶到右上角, 状态灯自然折到第二行 */
+      header {
+        row-gap: 8px
+      }
+
+      .brand {
+        order: 1
+      }
+
+      .spacer {
+        order: 2
+      }
+
+      .speedbox {
+        order: 3
+      }
+
+      .pill {
+        order: 4
+      }
+    }
+
+    @media (max-width:660px) {
+      .grid {
+        grid-template-columns: 1fr
+      }
+
+      .col-a {
+        flex-direction: column
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="wrap">
+    <header>
+      <div class="brand"><b>FH6 VisionAI</b><span id="ckpt">—</span></div>
+      <div class="pill"><i class="dot" id="dotConn"></i><span id="txtConn">连接中…</span></div>
+      <div class="pill" id="pillAI"><i class="dot" id="dotAI"></i><span id="txtAI">AI 未接管</span></div>
+      <div class="pill"><i class="dot" id="dotRace"></i><span id="txtRace">未在比赛</span></div>
+      <div class="spacer"></div>
+      <div class="speedbox">
+        <div class="rpmwrap">
+          <div class="hint" style="margin-bottom:4px">RPM <span id="rpmTxt">0</span></div>
+          <div class="rpmbar"><i id="rpmFill"></i></div>
+        </div>
+        <div class="gear" id="gear">N</div>
+        <div class="big" id="speedKmh">0</div>
+        <div class="unit">km/h<br><span id="speedMs">0.0 m/s</span></div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- ============ 左列: 方向盘 + 踏板 ============ -->
+      <div class="col-a">
+        <div class="card">
+          <h3 style="font-size: 20px;">转向 <em style="font-size: 20px;">方向盘=实际 · 琥珀指针=模型指令</em></h3>
+          <svg class="wheel-svg" viewBox="0 0 220 220">
+            <defs>
+              <linearGradient id="rimG" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#39455b" />
+                <stop offset="1" stop-color="#151b26" />
+              </linearGradient>
+              <linearGradient id="spokeG" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#2a3445" />
+                <stop offset="1" stop-color="#171d29" />
+              </linearGradient>
+              <filter id="glowF" x="-60%" y="-60%" width="220%" height="220%">
+                <feGaussianBlur stdDeviation="3.5" result="b" />
+                <feMerge>
+                  <feMergeNode in="b" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+            <g id="dialTicks"></g>
+            <circle cx="110" cy="110" r="95" fill="none" stroke="#1a2231" stroke-width="1" />
+            <!-- 模型指令指针(与方向盘实际角度的差=标定误差/执行延迟) -->
+            <g id="cmdNeedle" filter="url(#glowF)">
+              <path d="M110 22 l-5 9 h10 z" fill="var(--amb)" />
+              <rect x="109.2" y="30" width="1.6" height="12" fill="var(--amb)" opacity=".8" />
+            </g>
+            <!-- 方向盘本体 -->
+            <g id="wheelRot">
+              <circle cx="110" cy="110" r="76" fill="none" stroke="url(#rimG)" stroke-width="15" />
+              <circle cx="110" cy="110" r="83.5" fill="none" stroke="#0a0e15" stroke-width="1.5" />
+              <circle cx="110" cy="110" r="68.5" fill="none" stroke="#0a0e15" stroke-width="1.5" />
+              <circle cx="110" cy="110" r="80" fill="none" stroke="#4a5a75" stroke-width="1" opacity=".45" />
+              <rect x="34" y="103" width="152" height="14" rx="7" fill="url(#spokeG)" />
+              <rect x="103" y="110" width="14" height="70" rx="7" fill="url(#spokeG)" />
+              <circle cx="110" cy="110" r="27" fill="#161d29" stroke="#33405a" stroke-width="1.5" />
+              <circle cx="110" cy="110" r="18" fill="#0f141d" />
+              <circle cx="110" cy="110" r="9" fill="none" stroke="#3c4a63" stroke-width="1.5" />
+              <rect id="wheelMark" x="104" y="24" width="12" height="15" rx="3" fill="var(--cyan)" />
+            </g>
+          </svg>
+          <div class="steer-num">
+            <div class="kv"><label>模型指令</label><b id="steerCmd" style="color:var(--amb)">+0.00</b></div>
+            <div class="kv"><label>实际转向</label><b id="steerAct" style="color:var(--cyan)">+0.00</b></div>
+            <div class="kv"><label>误差</label><b id="steerErr" style="color:var(--tx2)">0.00</b></div>
+          </div>
+          <div class="bipolar">
+            <div class="mid"></div><i id="barSteer"></i><u id="tickSteer"></u>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>踏板 <em>实心=实际输出 · 虚线=模型指令</em></h3>
+          <div class="pedals">
+            <div class="pedal">
+              <div class="ptitle"><span>油门</span><b id="thrPct" style="color:var(--grn)">0%</b></div>
+              <svg viewBox="0 0 120 152" id="svgThrottle">
+                <defs>
+                  <linearGradient id="thrG" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#243240" />
+                    <stop offset="1" stop-color="#131b25" />
+                  </linearGradient>
+                </defs>
+                <!-- 地板 + 铰链: 踏板绕底部铰链向前(远离视角)倒下, 透视缩短 = 踩得深 -->
+                <ellipse cx="46" cy="130" rx="40" ry="9" fill="#0a0f16" stroke="#18202c" />
+                <path id="thrGhost" d="" fill="none" stroke="#202a38" stroke-width="1.2" stroke-dasharray="3 4" />
+                <path id="thrPlate" d="" fill="url(#thrG)" stroke="var(--grn)" stroke-width="1.6"
+                  stroke-linejoin="round" />
+                <path id="thrLit" d="" fill="var(--grn)" opacity="0" />
+                <!-- 窄长条 + 横向防滑纹 = 油门 -->
+                <path id="thrRibs" d="" stroke="var(--grn)" stroke-width="1.3" fill="none" opacity=".4" />
+                <path d="M28 130 H64" stroke="#2c3a4d" stroke-width="3.5" stroke-linecap="round" />
+                <!-- 输出条 -->
+                <rect x="92" y="34" width="14" height="100" rx="7" fill="#0d131c" stroke="#1e2734" />
+                <rect id="thrBar" x="94" y="132" width="10" height="0" rx="5" fill="var(--grn)" />
+                <rect id="thrTick" x="88" y="80" width="22" height="2" rx="1" fill="var(--amb)" opacity=".9" />
+              </svg>
+              <div class="cmdline">指令 <span id="thrCmdTxt">0%</span></div>
+            </div>
+
+            <div class="pedal">
+              <div class="ptitle"><span>刹车</span><b id="brkPct" style="color:var(--red)">0%</b></div>
+              <svg viewBox="0 0 120 152" id="svgBrake">
+                <defs>
+                  <linearGradient id="brkG" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#33212a" />
+                    <stop offset="1" stop-color="#191118" />
+                  </linearGradient>
+                </defs>
+                <ellipse cx="46" cy="130" rx="40" ry="9" fill="#0a0f16" stroke="#18202c" />
+                <path id="brkGhost" d="" fill="none" stroke="#202a38" stroke-width="1.2" stroke-dasharray="3 4" />
+                <path id="brkPlate" d="" fill="url(#brkG)" stroke="var(--red)" stroke-width="1.6"
+                  stroke-linejoin="round" />
+                <path id="brkLit" d="" fill="var(--red)" opacity="0" />
+                <!-- 宽踏板 + 纵向防滑纹 = 刹车 -->
+                <path id="brkRibs" d="" stroke="var(--red)" stroke-width="1.3" fill="none" opacity=".4" />
+                <path d="M20 130 H72" stroke="#2c3a4d" stroke-width="3.5" stroke-linecap="round" />
+                <rect x="92" y="34" width="14" height="100" rx="7" fill="#0d131c" stroke="#1e2734" />
+                <rect id="brkBar" x="94" y="132" width="10" height="0" rx="5" fill="var(--red)" />
+                <rect id="brkTick" x="88" y="80" width="22" height="2" rx="1" fill="var(--amb)" opacity=".9" />
+              </svg>
+              <div class="cmdline">指令 <span id="brkCmdTxt">0%</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 中列: 车辆俯视图 ============ -->
+      <div class="card">
+        <h3 style="font-size: 25px;">车辆俯视 <em style="font-size: 25px;">前轮随转向 · 双柱=滑移(内真 外预)</em></h3>
+        <svg class="car-svg" viewBox="-48 0 356 400" id="carSvg">
+          <defs>
+            <linearGradient id="bodyG" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#232e3f" />
+              <stop offset=".5" stop-color="#1a2331" />
+              <stop offset="1" stop-color="#141b26" />
+            </linearGradient>
+            <linearGradient id="glassG" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#2c4a63" />
+              <stop offset="1" stop-color="#1b2f42" />
+            </linearGradient>
+            <clipPath id="tireClip" clipPathUnits="userSpaceOnUse">
+              <rect x="-10" y="-23" width="20" height="46" rx="6" />
+            </clipPath>
+          </defs>
+          <!-- 车身 -->
+          <g id="carBody">
+            <path d="M130 24 C104 24 88 44 84 74 C80 104 79 150 79 200
+                   C79 250 80 300 84 330 C88 358 104 372 130 372
+                   C156 372 172 358 176 330 C180 300 181 250 181 200
+                   C181 150 180 104 176 74 C172 44 156 24 130 24 Z" fill="url(#bodyG)" />
+            <path d="M130 24 C104 24 88 44 84 74 C80 104 79 150 79 200
+                   C79 250 80 300 84 330 C88 358 104 372 130 372
+                   C156 372 172 358 176 330 C180 300 181 250 181 200
+                   C181 150 180 104 176 74 C172 44 156 24 130 24 Z" fill="none" stroke="#3c4a61" stroke-width="1.4" />
+            <path d="M100 96 C104 86 156 86 160 96 L166 128 C144 122 116 122 94 128 Z" fill="url(#glassG)"
+              opacity=".85" />
+            <path d="M96 268 C118 262 142 262 164 268 L160 300 C142 294 118 294 100 300 Z" fill="url(#glassG)"
+              opacity=".6" />
+            <rect x="104" y="140" width="52" height="112" rx="10" fill="#111823" opacity=".55" />
+            <path d="M92 44 H112 M148 44 H168" stroke="#e8f4ff" stroke-width="4" stroke-linecap="round" opacity=".55" />
+            <path d="M96 358 H118 M142 358 H164" stroke="var(--red)" stroke-width="4" stroke-linecap="round"
+              opacity=".5" />
+          </g>
+          <!-- 四轮: JS 生成 -->
+          <g id="wheelsG"></g>
+          <text x="130" y="196" id="carHint" text-anchor="middle" font-size="11" fill="#4a5769"
+            font-family="var(--mono)">FL / FR / RL / RR</text>
+        </svg>
+        <div class="legend">
+          <span style="color: #FFFFFF;"><i style="background:var(--cyan)"></i>滑移真值</span>
+          <span style="color: #FFFFFF;"><i style="background:var(--amb)"></i>滑移预测(轴级)</span>
+          <span style="color: #FFFFFF;"><i style="background:#39455b;"></i>轮速 rad/s</span>
+        </div>
+        <div class="hint" style="text-align:center;margin-top:4px;color: #FFFFFF;">滑移 1.0 = 抓地极限(白刻度线)</div>
+      </div>
+
+      <!-- ============ 右列: 航点 ============ -->
+      <div class="card">
+        <h3>预测航点与速度剖面 <em id="wpHint">—</em></h3>
+        <div class="canvas-host"><canvas id="wpCanvas"></canvas></div>
+      </div>
+
+      <!-- ============ 底部: 滑移时序 ============ -->
+      <div class="card wide">
+        <h3>滑移 预测 vs 真值 <em>虚线=t+0.5s 预测(已按时间前移, 与未来真值对齐)</em></h3>
+        <div class="chart-host"><canvas id="slipCanvas"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="overlay">
+    <div>
+      <h2>等待 drive.py 广播</h2>
+      <p>请以广播模式启动驾驶脚本：<br><code>python drive.py --model-dir ../data/models/run_v18 --broadcast</code><br><br>
+        然后刷新本页。也可以加 <code>?demo=1</code> 用合成数据预览界面。</p>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+    /* =======================================================================
+       FH6 VisionAI 实时仪表盘
+       数据来源: drive.py --broadcast 的 SSE 流 (/stream), 静态参数取自 /meta
+       渲染: 30Hz 数据 -> rAF 里做指数平滑, 保证动画顺滑而不撒谎(数值文本用原值)
+       ======================================================================= */
+
+    const $ = id => document.getElementById(id);
+    const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const DEMO = new URLSearchParams(location.search).has("demo");
+
+    // canvas 的 font 不解析 CSS 变量, 必须写成具体字体栈
+    const MONO = '"Cascadia Mono",Consolas,ui-monospace,monospace';
+    const STEER_LOCK_DEG = 135;   // 方向盘满舵视觉角度
+    const FRONT_WHEEL_DEG = 30;   // 前轮满舵视觉转角
+    const SLIP_FULL = 2.0;        // 滑移环满量程
+    const TIRE_R = 0.34;          // 估算轮胎半径(m), 只用于把 rad/s 折算成 km/h
+
+    let META = { waypoint_arc_dists_m: [], slip_offsets_s: [0, 0.25, 0.5], n_waypoints: 0 };
+
+    /* ---- 状态: raw=最新一帧, sm=平滑后用于绘制 ---- */
+    const raw = {
+      enabled: false, race_on: false, inferring: false, speed: 0, rpm: 0, rpm_max: 8000, gear: 0,
+      steer_exec: 0, steer_act: 0, accel_cmd: 0, brake_cmd: 0, accel_act: 0, brake_act: 0,
+      slip_act: [0, 0, 0, 0], slip_pred: [0, 0, 0, 0, 0, 0], wheel_speed: [0, 0, 0, 0],
+      wp_lat: [], wp_fwd: [], wp_spd: [], line_act: 0, line_pred: [0, 0, 0], t: 0
+    };
+    const sm = {
+      speed: 0, rpm: 0, steerAct: 0, steerCmd: 0, accel: 0, brake: 0, accelCmd: 0, brakeCmd: 0,
+      slip: [0, 0, 0, 0], slipPred: [0, 0], wheel: [0, 0, 0, 0], wp: [], phase: [0, 0, 0, 0]
+    };
+    let history = [];             // 滑移时序 {t, sf, sr, pf0, pr0, pf2, pr2}
+    const HIST_SEC = 14;
+    let connected = false, lastPacket = 0, packets = 0, hz = 0;
+
+    /* =====================  数据接入  ===================== */
+    function applyState(s) {
+      Object.assign(raw, s);
+      lastPacket = performance.now();
+      packets++;
+      // 时序历史用广播时间戳(drive 的 perf_counter), 单调且与预测时域同轴
+      if (s.slip_act) {
+        const p = s.slip_pred || null;
+        history.push({
+          t: s.t, sf: Math.max(s.slip_act[0], s.slip_act[1]), sr: Math.max(s.slip_act[2], s.slip_act[3]),
+          pf0: p ? p[0] : null, pr0: p ? p[1] : null, pf2: p ? p[4] : null, pr2: p ? p[5] : null
+        });
+        const cut = s.t - HIST_SEC;
+        while (history.length && history[0].t < cut) history.shift();
+      }
+    }
+
+    function connect() {
+      fetch("/meta").then(r => r.json()).then(m => {
+        META = Object.assign(META, m);
+        if (m.checkpoint) $("ckpt").textContent = (m.model_dir || "") + " · " + m.checkpoint;
+        $("wpHint").textContent = (META.waypoint_arc_dists_m || []).length
+          ? `弧长 ${META.waypoint_arc_dists_m[0]}–${META.waypoint_arc_dists_m.slice(-1)[0]} m` : "—";
+      }).catch(() => { });
+      const es = new EventSource("/stream");
+      es.onopen = () => { connected = true; $("overlay").classList.remove("show"); };
+      es.onmessage = e => { connected = true; applyState(JSON.parse(e.data)); };
+      es.onerror = () => { connected = false; };
+    }
+
+    /* =====================  演示数据(?demo=1)  ===================== */
+    function demoTick() {
+      const t = performance.now() / 1000;
+      const st = Math.sin(t * 0.55) * 0.55 + Math.sin(t * 1.7) * 0.12;
+      const thr = clamp(0.55 + 0.45 * Math.sin(t * 0.8), 0, 1), brk = clamp(-Math.sin(t * 0.8) - 0.45, 0, 1);
+      const v = 22 + 12 * Math.sin(t * 0.4);
+      const n = 9, lat = [], fwd = [], spd = [];
+      const arc = META.waypoint_arc_dists_m.length ? META.waypoint_arc_dists_m : [8, 12, 17, 23, 30, 40, 52, 66, 85];
+      const curv = 0.010 * Math.sin(t * 0.5);
+      for (let i = 0; i < arc.length; i++) {
+        const d = arc[i];
+        lat.push(0.5 * curv * d * d);
+        fwd.push(d - Math.abs(0.5 * curv * d * d) * 0.15);
+        spd.push(clamp(v + 6 * Math.sin(t * 0.4 + i * 0.35) - Math.abs(curv) * d * 8, 4, 70));
+      }
+      const sf = clamp(0.5 + 0.7 * Math.abs(st) + 0.2 * Math.sin(t * 3), 0, 2);
+      const srr = clamp(0.4 + 0.9 * thr * Math.abs(st) + 0.2 * Math.sin(t * 2.3), 0, 2);
+      applyState({
+        t, enabled: true, race_on: true, inferring: true, speed: v, rpm: 2000 + 5200 * thr, rpm_max: 7800,
+        gear: Math.max(1, Math.round(v / 9)), steer_exec: st, steer_act: st * 0.92,
+        accel_cmd: thr, brake_cmd: brk, accel_act: thr * 0.97, brake_act: brk * 0.97,
+        slip_act: [sf, sf * 0.85, srr, srr * 0.9],
+        slip_pred: [sf * 0.92 + 0.05, srr * 0.9 + 0.05, sf * 0.95, srr * 0.95, sf * 1.02, srr * 1.05],
+        wheel_speed: [v / TIRE_R * 0.99, v / TIRE_R * 0.99, v / TIRE_R * (1 + 0.06 * thr), v / TIRE_R * (1 + 0.06 * thr)],
+        wp_lat: lat, wp_fwd: fwd, wp_spd: spd, line_act: 0.2 * Math.sin(t * 0.6), line_pred: [0.2 * Math.sin(t * 0.6), 0, 0]
+      });
+    }
+
+    /* =====================  静态构建  ===================== */
+    (function buildDial() {
+      let s = "";
+      for (let a = -STEER_LOCK_DEG; a <= STEER_LOCK_DEG; a += STEER_LOCK_DEG / 9) {
+        const major = Math.abs(a) < 1e-6;
+        const r0 = major ? 88 : 91, r1 = 98;
+        const rad = (a - 90) * Math.PI / 180;
+        const x0 = 110 + r0 * Math.cos(rad), y0 = 110 + r0 * Math.sin(rad);
+        const x1 = 110 + r1 * Math.cos(rad), y1 = 110 + r1 * Math.sin(rad);
+        s += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}"
+           stroke="${major ? '#5b6b85' : '#28313f'}" stroke-width="${major ? 2 : 1.4}" stroke-linecap="round"/>`;
+      }
+      $("dialTicks").innerHTML = s;
+    })();
+
+    const WHEEL_POS = [{ x: 66, y: 104, n: "FL" }, { x: 194, y: 104, n: "FR" },
+    { x: 66, y: 296, n: "RL" }, { x: 194, y: 296, n: "RR" }];
+    (function buildWheels() {
+      let s = "";
+      WHEEL_POS.forEach((w, i) => {
+        const outer = w.x < 130 ? -1 : 1;      // 滑移环画在车外侧
+        const anchor = outer < 0 ? "end" : "start";   // 数字贴车外沿排, 不压滑移环
+        // 滑移双柱: 内侧=真值 外侧=预测, 同一量程并排, 白线=抓地极限 1.0
+        const xa = outer > 0 ? 18 : -24, xb = outer > 0 ? 27 : -33;
+        s += `<g transform="translate(${w.x},${w.y})">
+      <g>
+        <rect x="${xa}" y="-22" width="6" height="44" rx="3" fill="#161d29" stroke="#232d3d" stroke-width=".8"/>
+        <rect x="${xb}" y="-22" width="6" height="44" rx="3" fill="#161d29" stroke="#232d3d" stroke-width=".8"/>
+        <rect id="slipAct${i}" x="${xa}" y="22" width="6" height="0" rx="3" fill="var(--cyan)"/>
+        <rect id="slipPred${i}" x="${xb}" y="22" width="6" height="0" rx="3" fill="var(--amb)"/>
+        <path d="M${Math.min(xa, xb) - 3} 0 H${Math.max(xa, xb) + 9}" stroke="#e6edf3"
+              stroke-width="1.1" opacity=".8" stroke-dasharray="2.5 2"/>
+      </g>
+      <g id="tireRot${i}">
+        <rect x="-10" y="-23" width="20" height="46" rx="6" fill="#0e131b" stroke="#3b4759" stroke-width="1.4"/>
+        <g clip-path="url(#tireClip)"><g id="tread${i}">
+          ${[-46, -34, -22, -10, 2, 14, 26, 38].map(y =>
+          `<rect x="-9" y="${y}" width="18" height="3.4" rx="1.6" fill="#333f52"/>`).join("")}
+        </g></g>
+      </g>
+      <text x="${outer * 42}" y="-16" text-anchor="${anchor}" font-size="13.5"
+            font-family="var(--mono)" fill="#9fb0c6"
+        ><tspan id="wsTxt${i}">0</tspan><tspan font-size="12px" fill="#FFFFFF"> rad/s</tspan></text>
+      <text x="${outer * 42}" y="1" text-anchor="${anchor}" font-size="13.5"
+            font-family="var(--mono)" fill="var(--cyan)"
+        ><tspan font-size="15px" fill="#FFFFFF">真 </tspan><tspan id="slipTxt${i}">0.00</tspan></text>
+      <text x="${outer * 42}" y="18" text-anchor="${anchor}" font-size="12.5"
+            font-family="var(--mono)" fill="var(--amb)"
+        ><tspan font-size="15px" fill="#FFFFFF">预 </tspan><tspan id="slipPTxt${i}">0.00</tspan></text>
+    </g>`;
+      });
+      $("wheelsG").innerHTML = s;
+    })();
+
+    /* =====================  渲染  ===================== */
+    function slipColor(v) {
+      // 0 抓地 -> 1 极限 -> 2 打滑
+      if (v < 0.6) return "#4dd2ff";
+      if (v < 1.0) return "#69e08f";
+      if (v < 1.4) return "#ffb648";
+      return "#ff4d5e";
+    }
+    function speedColor(v) {  // m/s -> 冷(慢)到暖(快)
+      const t = clamp(v / 60, 0, 1);
+      const stops = [[0.0, [80, 120, 200]], [0.35, [77, 210, 255]], [0.6, [61, 220, 132]], [0.8, [255, 182, 72]], [1.0, [255, 90, 110]]];
+      for (let i = 1; i < stops.length; i++) {
+        if (t <= stops[i][0]) {
+          const [t0, c0] = stops[i - 1], [t1, c1] = stops[i];
+          const k = (t - t0) / (t1 - t0);
+          return `rgb(${c0.map((c, j) => Math.round(lerp(c, c1[j], k))).join(",")})`;
+        }
+      }
+      return "rgb(255,90,110)";
+    }
+
+    function renderHeader() {
+      const stale = performance.now() - lastPacket > 1500;
+      const live = (connected || DEMO) && !stale;
+      $("dotConn").className = "dot " + (live ? "on" : "off");
+      $("txtConn").textContent = live ? (DEMO ? "演示数据" : `已连接 · ${hz.toFixed(0)} Hz`) : "无数据";
+      $("dotAI").className = "dot " + (raw.enabled ? "on" : "");
+      $("txtAI").textContent = raw.enabled ? "AI 接管中" : (raw.inferring ? "观察模式(仅推理)" : "AI 未接管");
+      $("pillAI").classList.toggle("hot", !!raw.enabled);
+      $("dotRace").className = "dot " + (raw.race_on ? "on" : "warn");
+      $("txtRace").textContent = raw.race_on ? "比赛中" : "未在比赛";
+
+      $("speedKmh").textContent = (sm.speed * 3.6).toFixed(0);
+      $("speedMs").textContent = sm.speed.toFixed(1) + " m/s";
+      const g = raw.gear;
+      $("gear").textContent = g === 0 ? "R" : (g >= 1 ? g : "N");
+      $("rpmTxt").textContent = Math.round(sm.rpm);
+      $("rpmFill").style.width = clamp(sm.rpm / (raw.rpm_max || 8000), 0, 1) * 100 + "%";
+    }
+
+    function renderSteering() {
+      $("wheelRot").setAttribute("transform",
+        `rotate(${(sm.steerAct * STEER_LOCK_DEG).toFixed(2)},110,110)`);
+      $("cmdNeedle").setAttribute("transform",
+        `rotate(${(sm.steerCmd * STEER_LOCK_DEG).toFixed(2)},110,110)`);
+      const fmt = v => (v >= 0 ? "+" : "") + v.toFixed(2);
+      $("steerCmd").textContent = fmt(raw.steer_exec || 0);
+      $("steerAct").textContent = fmt(raw.steer_act || 0);
+      const err = (raw.steer_act || 0) - (raw.steer_exec || 0);
+      $("steerErr").textContent = fmt(err);
+      $("steerErr").style.color = Math.abs(err) > 0.2 ? "var(--red)" : "var(--tx2)";
+      const a = clamp(sm.steerAct, -1, 1);
+      const bar = $("barSteer");
+      bar.style.left = (a >= 0 ? 50 : 50 + a * 50) + "%";
+      bar.style.width = Math.abs(a) * 50 + "%";
+      bar.style.background = raw.enabled ? "var(--cyan)" : "#43536b";
+      $("tickSteer").style.left = `calc(${(50 + clamp(sm.steerCmd, -1, 1) * 50)}% - 1px)`;
+    }
+
+    /* 踏板: 绕底部铰链"向前(远离视角)"倒下, 不是左右摆。
+       用一次弱透视投影——离视角越远的一端在屏幕上越高、越窄, 整块板随踩深而缩短,
+       读起来就是脚把踏板往前踩下去。 */
+    const PED_CFG = {
+      thr: { cx: 46, base: 130, w: 26, len: 76, rest: -6, press: 48, ribs: "h", n: 5, color: "#3ddc84" },
+      brk: { cx: 46, base: 130, w: 46, len: 56, rest: -6, press: 46, ribs: "v", n: 4, color: "#ff4d5e" },
+    };
+    function pedalGeom(c, val) {
+      const phi = (c.rest + (c.press - c.rest) * val) * Math.PI / 180;
+      const sinP = Math.sin(phi), cosP = Math.cos(phi);
+      const Y = d => c.base - d * (0.95 * cosP - 0.32 * sinP);   // 垂直投影(俯视角 ~19°)
+      const S = d => 1 / (1 + d * sinP / 160);                   // 透视缩窄: 远端变窄
+      const d0 = 5, d1 = c.len;
+      const w0 = c.w / 2 * S(d0), w1 = c.w / 2 * S(d1), y0 = Y(d0), y1 = Y(d1);
+      const f = (x, y) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+      const plate = `M${f(c.cx - w0, y0)} L${f(c.cx + w0, y0)} L${f(c.cx + w1, y1)} L${f(c.cx - w1, y1)} Z`;
+      let ribs = "";
+      if (c.ribs === "h") {                                  // 油门: 横向条纹
+        for (let i = 1; i <= c.n; i++) {
+          const t = i / (c.n + 1), d = d0 + (d1 - d0) * t;
+          const w = c.w / 2 * S(d) * 0.72, y = Y(d);
+          ribs += `M${f(c.cx - w, y)} L${f(c.cx + w, y)} `;
+        }
+      } else {                                              // 刹车: 纵向条纹
+        for (let i = 1; i <= c.n; i++) {
+          const t = i / (c.n + 1);
+          const xa = c.cx + (t - 0.5) * 2 * w0 * 0.82, xb = c.cx + (t - 0.5) * 2 * w1 * 0.82;
+          ribs += `M${f(xa, y0 - (y0 - y1) * 0.12)} L${f(xb, y1 + (y0 - y1) * 0.12)} `;
+        }
+      }
+      return { plate, ribs };
+    }
+    function pedal(prefix, val, cmd) {
+      const c = PED_CFG[prefix];
+      const g = pedalGeom(c, val);
+      const plate = $(prefix + "Plate");
+      plate.setAttribute("d", g.plate);
+      $(prefix + "Lit").setAttribute("d", g.plate);
+      $(prefix + "Ribs").setAttribute("d", g.ribs);
+      if (!$(prefix + "Ghost").getAttribute("d"))            // 松开位置的虚线轮廓 = 行程参考
+        $(prefix + "Ghost").setAttribute("d", pedalGeom(c, 0).plate);
+      // 变亮: 描边加粗 + 面板泛光 + 纹路提亮, 都随踩踏深度
+      plate.setAttribute("stroke-width", (1.4 + val * 2.4).toFixed(2));
+      plate.style.filter = val > 0.02 ? `drop-shadow(0 0 ${(2 + val * 12).toFixed(1)}px ${c.color})` : "none";
+      $(prefix + "Lit").setAttribute("opacity", (val * 0.3).toFixed(3));
+      $(prefix + "Ribs").setAttribute("opacity", (0.28 + val * 0.62).toFixed(2));
+      const H = 96, y0 = 36;
+      $(prefix + "Bar").setAttribute("height", (val * H).toFixed(1));
+      $(prefix + "Bar").setAttribute("y", (y0 + (1 - val) * H).toFixed(1));
+      $(prefix + "Tick").setAttribute("y", (y0 + (1 - clamp(cmd, 0, 1)) * H).toFixed(1));
+    }
+
+    function renderPedals() {
+      pedal("thr", sm.accel, sm.accelCmd);
+      pedal("brk", sm.brake, sm.brakeCmd);
+      $("thrPct").textContent = Math.round((raw.accel_act || 0) * 100) + "%";
+      $("brkPct").textContent = Math.round((raw.brake_act || 0) * 100) + "%";
+      $("thrCmdTxt").textContent = Math.round((raw.accel_cmd || 0) * 100) + "%";
+      $("brkCmdTxt").textContent = Math.round((raw.brake_cmd || 0) * 100) + "%";
+    }
+
+    function renderCar(dt) {
+      const steerDeg = sm.steerAct * FRONT_WHEEL_DEG;
+      for (let i = 0; i < 4; i++) {
+        const front = i < 2;
+        $("tireRot" + i).setAttribute("transform", front ? `rotate(${steerDeg.toFixed(2)})` : "");
+        // 胎面条纹滚动速度 ∝ 轮转速, 视觉上看得出前后轴转速差(打滑/锁死)
+        sm.phase[i] = (sm.phase[i] + sm.wheel[i] * TIRE_R * dt * 14) % 12;
+        $("tread" + i).setAttribute("transform", `translate(0,${sm.phase[i].toFixed(2)})`);
+
+        const ws = raw.wheel_speed ? raw.wheel_speed[i] : 0;
+        $("wsTxt" + i).textContent = ws.toFixed(1);
+        const act = raw.slip_act ? raw.slip_act[i] : 0;
+        const pred = raw.slip_pred ? raw.slip_pred[front ? 0 : 1] : 0;
+        $("slipTxt" + i).textContent = act.toFixed(2);
+        $("slipTxt" + i).setAttribute("fill", slipColor(act));
+        $("slipPTxt" + i).textContent = pred.toFixed(2);
+
+        const H = 44, yb = 22;                       // 柱状滑移表: 自下而上填充
+        const ha = clamp(sm.slip[i] / SLIP_FULL, 0, 1) * H;
+        const hp = clamp((front ? sm.slipPred[0] : sm.slipPred[1]) / SLIP_FULL, 0, 1) * H;
+        const ba = $("slipAct" + i), bp = $("slipPred" + i);
+        ba.setAttribute("height", ha.toFixed(1)); ba.setAttribute("y", (yb - ha).toFixed(1));
+        ba.setAttribute("fill", slipColor(sm.slip[i]));
+        bp.setAttribute("height", hp.toFixed(1)); bp.setAttribute("y", (yb - hp).toFixed(1));
+      }
+    }
+
+    /* ---------- 航点画布 ---------- */
+    function fitCanvas(cv) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = cv.clientWidth, h = cv.clientHeight;
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+        cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+      }
+      const g = cv.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, w, h);
+      return [g, w, h];
+    }
+
+    function renderWaypoints() {
+      const cv = $("wpCanvas"); const [g, W, H] = fitCanvas(cv);
+      const wp = sm.wp;
+      const maxFwd = Math.max(60, ...(wp.length ? wp.map(p => p[1]) : [60])) * 1.12;
+      const cx = W / 2, cy = H - 34;
+      const scale = Math.min((H - 56) / maxFwd, (W / 2 - 30) / Math.max(22, maxFwd * 0.42));
+      const X = lat => cx + lat * scale, Y = fwd => cy - fwd * scale;
+
+      // 距离弧 + 中轴
+      g.lineWidth = 1;
+      g.font = `12px ${MONO}`;
+      for (let d = 20; d <= maxFwd; d += 20) {
+        g.beginPath(); g.strokeStyle = "#18202c";
+        g.arc(cx, cy, d * scale, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
+        g.fillStyle = "#3c4757"; g.fillText(d + "m", cx + 5, Y(d) - 5);
+      }
+      g.beginPath(); g.setLineDash([3, 5]); g.strokeStyle = "#1c2634";
+      g.moveTo(cx, cy); g.lineTo(cx, 8); g.stroke(); g.setLineDash([]);
+
+      if (!wp.length || !raw.inferring) {
+        g.fillStyle = "#4a5769"; g.font = '15px system-ui';
+        g.textAlign = "center"; g.fillText("等待模型推理…", cx, H / 2); g.textAlign = "start";
+        drawEgo(g, cx, cy); return;
+      }
+
+      // 平滑路径(Catmull-Rom -> 贝塞尔), 分段按预测速度着色
+      const pts = [[X(0), Y(0)]].concat(wp.map(p => [X(p[0]), Y(p[1])]));
+      const spd = [raw.speed].concat(raw.wp_spd || wp.map(() => raw.speed));
+      g.lineWidth = 5; g.lineCap = "round"; g.lineJoin = "round";
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+        g.beginPath(); g.moveTo(p1[0], p1[1]);
+        g.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
+          p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]);
+        const c = speedColor((spd[i] + spd[i + 1]) / 2);
+        g.strokeStyle = c; g.shadowColor = c; g.shadowBlur = 10; g.stroke(); g.shadowBlur = 0;
+      }
+
+      // 航点 + 速度标注。近端弧长间隔小(8/12/17m), 屏幕上挤成一团, 所以按已画标签的
+      // 垂直间距做稀释: 空间够就画"速度+弧长"两行, 只够一行就画速度, 再挤就只留圆点。
+      const arcs = META.waypoint_arc_dists_m || [];
+      let lastLabelY = Infinity;
+      for (let i = 0; i < wp.length; i++) {
+        const x = X(wp[i][0]), y = Y(wp[i][1]);
+        const v = (raw.wp_spd && raw.wp_spd[i] != null) ? raw.wp_spd[i] : 0;
+        const c = speedColor(v);
+        g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.fillStyle = "#0b0f17"; g.fill();
+        g.lineWidth = 2.5; g.strokeStyle = c; g.stroke();
+        const gap = Math.abs(lastLabelY - y);
+        if (gap < 17) continue;
+        const right = wp[i][0] <= 0;          // 标签放在路径外侧, 少压线
+        const dx = right ? 12 : -12;
+        g.textAlign = right ? "left" : "right";
+        g.font = `600 13.5px ${MONO}`; g.fillStyle = c;
+        g.fillText((v * 3.6).toFixed(0) + " km/h", x + dx, y + 1);
+        if (gap >= 30 && arcs[i] != null) {
+          g.font = `11px ${MONO}`; g.fillStyle = "#4c5a6d";
+          g.fillText(arcs[i] + "m", x + dx, y + 15);
+        }
+        lastLabelY = y;
+      }
+      g.textAlign = "start";
+      drawEgo(g, cx, cy);
+
+      // 图例 + 关键读数
+      g.font = `12px ${MONO}`;
+      const lx = 12, ly = 18;
+      g.fillStyle = "#4c5a6d"; g.fillText("速度 0", lx, ly + 20);
+      for (let i = 0; i < 60; i++) { g.fillStyle = speedColor(i / 60 * 60); g.fillRect(lx + 46 + i * 1.9, ly + 10, 2.1, 9); }
+      g.fillStyle = "#4c5a6d"; g.fillText("216 km/h", lx + 166, ly + 20);
+      const latAt = wp.length ? interpLat(30) : 0;
+      g.fillStyle = "#8593a6";
+      g.fillText(`30m 横向偏移 ${latAt >= 0 ? "+" : ""}${latAt.toFixed(1)} m`, lx, ly);
+      g.fillText(`贴线偏差 真值 ${(raw.line_act || 0).toFixed(2)} / 预测 ${(raw.line_pred ? raw.line_pred[0] : 0).toFixed(2)}`,
+        lx, H - 10);
+    }
+    function interpLat(dist) {
+      const wp = raw.wp_fwd || [];
+      for (let i = 0; i < wp.length - 1; i++) {
+        if (dist >= wp[i] && dist <= wp[i + 1]) {
+          const k = (dist - wp[i]) / Math.max(1e-6, wp[i + 1] - wp[i]);
+          return lerp(raw.wp_lat[i], raw.wp_lat[i + 1], k);
+        }
+      }
+      return raw.wp_lat && raw.wp_lat.length ? raw.wp_lat[0] : 0;
+    }
+    function drawEgo(g, cx, cy) {
+      g.save(); g.translate(cx, cy);
+      g.beginPath(); g.moveTo(0, -11); g.lineTo(7.5, 8); g.lineTo(0, 4); g.lineTo(-7.5, 8); g.closePath();
+      g.fillStyle = "#e6edf3"; g.fill();
+      g.restore();
+    }
+
+    /* ---------- 滑移时序图 ---------- */
+    function renderSlipChart() {
+      const cv = $("slipCanvas"); const [g, W, H] = fitCanvas(cv);
+      const now = raw.t || 0;
+      const FUT = 0.6, t0 = now - HIST_SEC, t1 = now + FUT;
+      const padL = 48, padR = 14, padT = 14, padB = 24;
+      const ROW_GAP = 22;                       // 两行刻度不互相压
+      const rowH = (H - padT - padB - ROW_GAP) / 2;
+      const X = t => padL + (t - t0) / (t1 - t0) * (W - padL - padR);
+
+      [["前轴 FRONT", 0], ["后轴 REAR", 1]].forEach(([label, row]) => {
+        const yTop = padT + row * (rowH + ROW_GAP), yBot = yTop + rowH;
+        const Y = v => yBot - clamp(v / SLIP_FULL, 0, 1) * rowH;
+        // 未来区
+        g.fillStyle = "#0f1621"; g.fillRect(X(now), yTop, X(t1) - X(now), rowH);
+        // 网格
+        g.strokeStyle = "#18202c"; g.lineWidth = 1; g.font = `11px ${MONO}`;
+        [0, 0.5, 1.0, 1.5, 2.0].forEach(v => {
+          const y = Y(v);
+          g.beginPath(); g.strokeStyle = v === 1.0 ? "#33405a" : "#18202c";
+          g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke();
+          g.fillStyle = v === 1.0 ? "#7d8899" : "#39445a"; g.fillText(v.toFixed(1), 10, y + 4);
+        });
+        g.fillStyle = "#5a6879"; g.font = '600 13px system-ui';
+        g.fillText(label, padL + 8, yTop + 15);
+
+        const key = row ? ["sr", "pr0", "pr2"] : ["sf", "pf0", "pf2"];
+        // 真值面积
+        g.beginPath(); let started = false;
+        history.forEach(h => {
+          const x = X(h.t), y = Y(h[key[0]]);
+          started ? g.lineTo(x, y) : (g.moveTo(x, y), started = true);
+        });
+        if (started) {
+          g.strokeStyle = "#4dd2ff"; g.lineWidth = 1.8; g.stroke();
+          g.lineTo(X(history[history.length - 1].t), yBot); g.lineTo(X(history[0].t), yBot); g.closePath();
+          g.fillStyle = "rgba(77,210,255,.10)"; g.fill();
+        }
+        // 当前时刻预测
+        g.beginPath(); started = false;
+        history.forEach(h => {
+          if (h[key[1]] == null) return; const x = X(h.t), y = Y(h[key[1]]);
+          started ? g.lineTo(x, y) : (g.moveTo(x, y), started = true);
+        });
+        if (started) { g.strokeStyle = "#ffb648"; g.lineWidth = 1.6; g.stroke(); }
+        // t+0.5s 预测: 按预测时域前移到它所指的未来时刻, 与真值直接对齐比较
+        const off = (META.slip_offsets_s || [0, 0.25, 0.5]).slice(-1)[0];
+        g.beginPath(); started = false; g.setLineDash([4, 3]);
+        history.forEach(h => {
+          if (h[key[2]] == null) return; const x = X(h.t + off), y = Y(h[key[2]]);
+          started ? g.lineTo(x, y) : (g.moveTo(x, y), started = true);
+        });
+        if (started) { g.strokeStyle = "#a78bfa"; g.lineWidth = 1.5; g.stroke(); }
+        g.setLineDash([]);
+        // now 线
+        g.beginPath(); g.strokeStyle = "#46536b";
+        g.moveTo(X(now), yTop); g.lineTo(X(now), yBot); g.stroke();
+      });
+
+      // 图例
+      g.font = '12.5px system-ui';
+      const items = [["真值 TireCombinedSlip", "#4dd2ff", false], ["预测 t+0", "#ffb648", false],
+      ["预测 t+0.5", "#a78bfa", true]];
+      const legendW = items.reduce((s, [t]) => s + 30 + g.measureText(t).width + 18, 0);
+      let lx = W - padR - legendW;
+      items.forEach(([t, c, dash]) => {
+        g.beginPath(); g.strokeStyle = c; g.lineWidth = 2.4;
+        if (dash) g.setLineDash([4, 3]);
+        g.moveTo(lx, H - 7); g.lineTo(lx + 20, H - 7); g.stroke(); g.setLineDash([]);
+        g.fillStyle = "#5a6879"; g.fillText(t, lx + 26, H - 3);
+        lx += 30 + g.measureText(t).width + 18;
+      });
+      g.fillStyle = "#39445a"; g.font = `11px ${MONO}`;
+      g.fillText("←  " + HIST_SEC + "s  →|未来", padL + 2, H - 3);
+    }
+
+    /* =====================  主循环  ===================== */
+    let lastFrame = performance.now();
+    function frame() {
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - lastFrame) / 1000);
+      lastFrame = now;
+      if (DEMO) demoTick();
+
+      hz = countHz(now);
+
+      const k = 1 - Math.exp(-dt * 14);       // 时间常数 ~70ms, 顺滑但不拖沓
+      const kf = 1 - Math.exp(-dt * 22);
+      sm.speed = lerp(sm.speed, raw.speed || 0, k);
+      sm.rpm = lerp(sm.rpm, raw.rpm || 0, k);
+      sm.steerAct = lerp(sm.steerAct, clamp(raw.steer_act || 0, -1, 1), kf);
+      sm.steerCmd = lerp(sm.steerCmd, clamp(raw.steer_exec || 0, -1, 1), kf);
+      sm.accel = lerp(sm.accel, raw.accel_act || 0, kf);
+      sm.brake = lerp(sm.brake, raw.brake_act || 0, kf);
+      sm.accelCmd = lerp(sm.accelCmd, raw.accel_cmd || 0, kf);
+      sm.brakeCmd = lerp(sm.brakeCmd, raw.brake_cmd || 0, kf);
+      for (let i = 0; i < 4; i++) {
+        sm.slip[i] = lerp(sm.slip[i], (raw.slip_act || [])[i] || 0, k);
+        sm.wheel[i] = lerp(sm.wheel[i], (raw.wheel_speed || [])[i] || 0, k);
+      }
+      sm.slipPred[0] = lerp(sm.slipPred[0], (raw.slip_pred || [])[0] || 0, k);
+      sm.slipPred[1] = lerp(sm.slipPred[1], (raw.slip_pred || [])[1] || 0, k);
+      const n = (raw.wp_lat || []).length;
+      if (sm.wp.length !== n) sm.wp = (raw.wp_lat || []).map((l, i) => [l, raw.wp_fwd[i]]);
+      for (let i = 0; i < n; i++) {
+        sm.wp[i][0] = lerp(sm.wp[i][0], raw.wp_lat[i], k);
+        sm.wp[i][1] = lerp(sm.wp[i][1], raw.wp_fwd[i], k);
+      }
+
+      renderHeader(); renderSteering(); renderPedals(); renderCar(dt);
+      renderWaypoints(); renderSlipChart();
+      requestAnimationFrame(frame);
+    }
+    let hzPackets = 0, hzMark = performance.now(), hzVal = 0;
+    function countHz(now) {
+      if (now - hzMark >= 500) {
+        hzVal = (packets - hzPackets) / ((now - hzMark) / 1000);
+        hzPackets = packets; hzMark = now;
+      }
+      return hzVal;
+    }
+
+    if (DEMO) { $("overlay").classList.remove("show"); }
+    else {
+      connect();
+      setTimeout(() => { if (!connected) $("overlay").classList.add("show"); }, 2500);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+
+</html>

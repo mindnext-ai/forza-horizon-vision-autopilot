@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>12大 UI 界面设计资源平台深度研究报告</title>
+<style>
+  :root {
+    --bg-primary: #0a0a0f;
+    --bg-secondary: #12121a;
+    --bg-card: #1a1a26;
+    --bg-card-hover: #22222e;
+    --accent-purple: #7c3aed;
+    --accent-blue: #3b82f6;
+    --accent-cyan: #06b6d4;
+    --accent-pink: #ec4899;
+    --accent-green: #10b981;
+    --accent-orange: #f59e0b;
+    --text-primary: #f0f0f5;
+    --text-secondary: #a0a0b0;
+    --text-muted: #6b6b7a;
+    --border: rgba(255,255,255,0.08);
+    --border-hover: rgba(255,255,255,0.15);
+    --radius: 16px;
+    --shadow: 0 8px 32px rgba(0,0,0,0.4);
+    --max-width: 1200px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.7;
+    overflow-x: hidden;
+  }
+
+  /* Animated background */
+  .bg-orbs {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: -1;
+    overflow: hidden;
+  }
+  .orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(80px);
+    opacity: 0.15;
+    animation: float 20s ease-in-out infinite;
+  }
+  .orb-1 { width: 500px; height: 500px; background: var(--accent-purple); top: -100px; left: -100px; }
+  .orb-2 { width: 400px; height: 400px; background: var(--accent-blue); top: 30%; right: -100px; animation-delay: -5s; }
+  .orb-3 { width: 450px; height: 450px; background: var(--accent-cyan); bottom: -100px; left: 30%; animation-delay: -10s; }
+
+  @keyframes float {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    33% { transform: translate(50px, -30px) scale(1.1); }
+    66% { transform: translate(-30px, 50px) scale(0.9); }
+  }
+
+  .container {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  /* Hero */
+  .hero {
+    padding: 100px 0 60px;
+    text-align: center;
+  }
+  .hero-badge {
+    display: inline-block;
+    padding: 6px 16px;
+    background: rgba(124, 58, 237, 0.15);
+    border: 1px solid rgba(124, 58, 237, 0.3);
+    border-radius: 100px;
+    font-size: 13px;
+    color: var(--accent-purple);
+    margin-bottom: 24px;
+    letter-spacing: 0.5px;
+  }
+  .hero h1 {
+    font-size: 48px;
+    font-weight: 800;
+    letter-spacing: -1px;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #a0a0b0 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .hero p {
+    font-size: 18px;
+    color: var(--text-secondary);
+    max-width: 700px;
+    margin: 0 auto;
+  }
+
+  /* Stats bar */
+  .stats-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 20px;
+    margin: 48px 0;
+  }
+  .stat-item {
+    text-align: center;
+    padding: 24px 16px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    transition: all 0.3s ease;
+  }
+  .stat-item:hover {
+    border-color: var(--border-hover);
+    transform: translateY(-4px);
+  }
+  .stat-number {
+    font-size: 36px;
+    font-weight: 800;
+    background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .stat-label {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  /* Section */
+  section {
+    padding: 40px 0;
+  }
+  .section-header {
+    margin-bottom: 32px;
+  }
+  .section-tag {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 100px;
+    font-size: 12px;
+    font-weight: 600;
+    margin-bottom: 12px;
+    letter-spacing: 0.5px;
+  }
+  .tag-gallery { background: rgba(124, 58, 237, 0.15); color: var(--accent-purple); }
+  .tag-tool { background: rgba(6, 182, 212, 0.15); color: var(--accent-cyan); }
+  .tag-lib { background: rgba(16, 185, 129, 0.15); color: var(--accent-green); }
+  .tag-trend { background: rgba(236, 72, 153, 0.15); color: var(--accent-pink); }
+
+  .section-header h2 {
+    font-size: 32px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    letter-spacing: -0.5px;
+  }
+  .section-header p {
+    color: var(--text-secondary);
+    font-size: 16px;
+  }
+
+  /* Platform card */
+  .platform-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 32px;
+    margin-bottom: 24px;
+    transition: all 0.3s ease;
+    position: relative;
+    overflow: hidden;
+  }
+  .platform-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 4px; height: 100%;
+    background: var(--accent-color, var(--accent-purple));
+  }
+  .platform-card:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-card-hover);
+    transform: translateX(4px);
+  }
+
+  .platform-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .platform-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .platform-icon {
+    width: 48px; height: 48px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    font-weight: 700;
+    background: var(--accent-bg, rgba(124, 58, 237, 0.15));
+    color: var(--accent-color, var(--accent-purple));
+    border: 1px solid var(--accent-border, rgba(124, 58, 237, 0.3));
+  }
+  .platform-name {
+    font-size: 24px;
+    font-weight: 700;
+  }
+  .platform-url {
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .platform-badge {
+    padding: 4px 12px;
+    border-radius: 100px;
+    font-size: 12px;
+    font-weight: 600;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+  }
+
+  .platform-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+  @media (max-width: 768px) {
+    .platform-body { grid-template-columns: 1fr; }
+    .stats-bar { grid-template-columns: repeat(2, 1fr); }
+    .hero h1 { font-size: 32px; }
+  }
+
+  .info-block h4 {
+    font-size: 14px;
+    color: var(--accent-color, var(--accent-purple));
+    margin-bottom: 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+  }
+  .info-block p {
+    font-size: 14px;
+    color: var(--text-secondary);
+    margin-bottom: 12px;
+  }
+  .info-block ul {
+    list-style: none;
+    padding: 0;
+  }
+  .info-block ul li {
+    font-size: 14px;
+    color: var(--text-secondary);
+    padding: 4px 0;
+    padding-left: 20px;
+    position: relative;
+  }
+  .info-block ul li::before {
+    content: '▸';
+    position: absolute;
+    left: 0;
+    color: var(--accent-color, var(--accent-purple));
+  }
+
+  /* Comparison table */
+  .table-wrapper {
+    overflow-x: auto;
+    margin: 24px 0;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  th {
+    background: var(--bg-secondary);
+    padding: 16px;
+    text-align: left;
+    font-weight: 600;
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  td {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+
+  /* Trend cards */
+  .trend-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+    margin: 24px 0;
+  }
+  @media (max-width: 768px) {
+    .trend-grid { grid-template-columns: 1fr; }
+  }
+  .trend-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    transition: all 0.3s ease;
+  }
+  .trend-card:hover {
+    border-color: var(--border-hover);
+    transform: translateY(-4px);
+  }
+  .trend-icon {
+    width: 44px; height: 44px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    margin-bottom: 16px;
+  }
+  .trend-card h4 {
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+  .trend-card p {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+  }
+
+  /* Category divider */
+  .category-divider {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: 48px 0 32px;
+  }
+  .category-divider .line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, var(--border), transparent);
+  }
+  .category-divider .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+  }
+
+  /* Note box */
+  .note-box {
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.2);
+    border-radius: 12px;
+    padding: 16px 20px;
+    margin: 16px 0;
+    font-size: 13px;
+    color: #fbbf24;
+  }
+
+  /* Footer */
+  .footer {
+    text-align: center;
+    padding: 60px 0 40px;
+    color: var(--text-muted);
+    font-size: 13px;
+    border-top: 1px solid var(--border);
+    margin-top: 40px;
+  }
+
+  /* Animations on scroll */
+  .fade-in {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: opacity 0.6s ease, transform 0.6s ease;
+  }
+  .fade-in.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* Color themes for cards */
+  .theme-purple { --accent-color: var(--accent-purple); --accent-bg: rgba(124, 58, 237, 0.15); --accent-border: rgba(124, 58, 237, 0.3); }
+  .theme-blue { --accent-color: var(--accent-blue); --accent-bg: rgba(59, 130, 246, 0.15); --accent-border: rgba(59, 130, 246, 0.3); }
+  .theme-cyan { --accent-color: var(--accent-cyan); --accent-bg: rgba(6, 182, 212, 0.15); --accent-border: rgba(6, 182, 212, 0.3); }
+  .theme-pink { --accent-color: var(--accent-pink); --accent-bg: rgba(236, 72, 153, 0.15); --accent-border: rgba(236, 72, 153, 0.3); }
+  .theme-green { --accent-color: var(--accent-green); --accent-bg: rgba(16, 185, 129, 0.15); --accent-border: rgba(16, 185, 129, 0.3); }
+  .theme-orange { --accent-color: var(--accent-orange); --accent-bg: rgba(245, 158, 11, 0.15); --accent-border: rgba(245, 158, 11, 0.3); }
+</style>
+</head>
+<body>
+
+<div class="bg-orbs">
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+</div>
+
+<!-- Hero -->
+<div class="container">
+  <div class="hero">
+    <div class="hero-badge">UI DESIGN RESEARCH 2026</div>
+    <h1>12大 UI 界面设计资源平台<br>深度研究报告</h1>
+    <p>系统调研 Detail、Variant、MotionSites、Design Spells、Awwwards、Landbook、Design Everywhere、Best Designs on X、Bento Grids、21st.dev、React Bits、Eldora UI 共12个平台，覆盖设计灵感画廊、动效工具、组件库三大领域</p>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-bar">
+    <div class="stat-item">
+      <div class="stat-number">12</div>
+      <div class="stat-label">研究平台总数</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-number">3</div>
+      <div class="stat-label">平台类型分类</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-number">10,000+</div>
+      <div class="stat-label">最大组件库规模</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-number">727K+</div>
+      <div class="stat-label">最高用户基数</div>
+    </div>
+  </div>
+
+  <!-- Executive Summary -->
+  <section>
+    <div class="section-header">
+      <span class="section-tag tag-trend">EXECUTIVE SUMMARY</span>
+      <h2>研究概述</h2>
+      <p>三大类别、十二个平台的全景扫描</p>
+    </div>
+    <div class="platform-card theme-purple">
+      <p style="font-size: 15px; color: var(--text-secondary); line-height: 1.8;">
+        本次研究覆盖了当前 UI 设计生态中最具影响力的 12 个资源平台，按功能定位分为三大类别：
+        <strong style="color: var(--accent-purple);">设计灵感画廊</strong>（Awwwards、Landbook、Design Everywhere、Best Designs on X）聚焦于展示和策展优秀设计案例；
+        <strong style="color: var(--accent-cyan);">动效与设计工具</strong>（MotionSites、Design Spells、Detail、Variant）侧重于动效灵感、微交互细节和创作工具；
+        <strong style="color: var(--accent-green);">UI 组件库与框架</strong>（21st.dev、React Bits、Eldora UI、Bento Grids）提供可直接使用的前端组件和布局模式。
+        <br><br>
+        研究发现，当前 UI 设计领域正经历三大范式转变：<strong>组件即 Prompt</strong>（AI 驱动的组件交付）、<strong>动效即标配</strong>（动画从点缀变为核心体验）、<strong>策展即效率</strong>（人工精选的海量灵感库加速设计决策）。这些趋势共同指向一个方向——设计正在被 AI 重新定义，而高质量的设计资源平台则是连接人类创意与 AI 执行力的关键桥梁。
+      </p>
+    </div>
+  </section>
+
+  <!-- Category 1: Design Galleries -->
+  <div class="category-divider">
+    <div class="dot" style="background: var(--accent-purple);"></div>
+    <div class="line"></div>
+  </div>
+
+  <section>
+    <div class="section-header">
+      <span class="section-tag tag-gallery">CATEGORY 01</span>
+      <h2>设计灵感画廊</h2>
+      <p>策展优秀设计案例，为设计师提供视觉灵感与趋势参考</p>
+    </div>
+
+    <!-- Awwwards -->
+    <div class="platform-card theme-purple">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">A</div>
+          <div>
+            <div class="platform-name">Awwwards</div>
+            <div class="platform-url">awwwards.com</div>
+          </div>
+        </div>
+        <div class="platform-badge">行业权威评奖平台</div>
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位</h4>
+          <p>全球最知名的网页设计奖项平台，旨在发现、表彰和推广世界上最好的开发者、设计师和网络机构的才华与作品。通过多维评分体系从设计、原创性、创意、内容和用户体验等维度对网页作品进行综合评价。</p>
+        </div>
+        <div class="info-block">
+          <h4>核心功能</h4>
+          <ul>
+            <li>每日评选 Site of the Day，含提名与获奖层级</li>
+            <li>多元化奖项：开发者奖、排版奖、无代码奖、电商奖等</li>
+            <li>Academy 学院：数百门课程，评分 4.9-5/5</li>
+            <li>Directory：连接 6,073+ 代理商和专业人士</li>
+            <li>Collections 灵感合集与 Market 模板市场</li>
+            <li>社区投票机制驱动行业进步</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>展示设计类型</h4>
+          <ul>
+            <li>品牌网站、作品集网站、电商网站</li>
+            <li>实验性网站、SaaS 产品网站</li>
+            <li>创意工作室网站</li>
+            <li>趋势：视差滚动、渐变设计、3D 交互、WebGL</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>设计哲学</h4>
+          <p>强调创意与技术的融合，推动现代网页设计发展。不仅看视觉设计，还重视原创性、内容质量和用户体验，通过社区驱动行业进步。代表案例包括 Spotify Wrapped Party、Lacoste Polo Factory、Brunello Cucinelli AI 电商等顶级品牌项目。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Landbook -->
+    <div class="platform-card theme-blue">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">L</div>
+          <div>
+            <div class="platform-name">Landbook</div>
+            <div class="platform-url">land-book.com</div>
+          </div>
+        </div>
+        <div class="platform-badge">按页面类型分类的灵感画廊</div>
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位</h4>
+          <p>精心策划的网页设计灵感画廊，口号为"Find the best hand-picked website design inspiration"。所有展示作品均为手工挑选，每日更新，保证质量与新鲜度。</p>
+        </div>
+        <div class="info-block">
+          <h4>独特价值：页面类型细分</h4>
+          <ul>
+            <li>Landing Page（落地页）</li>
+            <li>Portfolio（作品集）、Blog（博客）</li>
+            <li>Ecommerce（电商）、About Us（关于页）</li>
+            <li>Career（招聘页）、Sign Up（注册页）</li>
+            <li>Pricing（定价页）、Case Study（案例研究）</li>
+            <li>Product listing / Product page（产品页）</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>展示设计类型</h4>
+          <p>涵盖 SaaS 产品落地页（如 Granola AI 笔记）、品牌工作室作品集、电商网站、AI/科技产品网站、Webflow/Framer 模板设计。趋势上大量 AI 产品落地页、极简主义品牌网站、Web3/加密应用界面涌现。</p>
+        </div>
+        <div class="info-block">
+          <h4>设计哲学</h4>
+          <p>按页面类型分类的实用性，帮助设计师针对具体页面类型找参考。注重人工筛选品质，同时提供可直接购买使用的 Webflow/Framer 模板（$79-$169），将灵感与工具结合。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Design Everywhere -->
+    <div class="platform-card theme-cyan">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">D</div>
+          <div>
+            <div class="platform-name">Design Everywhere</div>
+            <div class="platform-url">designeverywhere.com</div>
+          </div>
+        </div>
+        <div class="platform-badge">设计灵感聚合平台</div>
+      </div>
+      <div class="note-box">
+        ⚠ 研究期间该网站持续无法访问（连接超时），以下信息基于有限线索推断，建议直接访问官网核实。
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位（推测）</h4>
+          <p>从名称"Design Everywhere"（设计无处不在）推测，这是一个面向设计师的设计灵感聚合平台，可能收集和展示来自多渠道（网页、移动端、品牌等）的设计作品。名称暗示其理念是"好设计无处不在"，强调从各类数字产品中发掘设计灵感。</p>
+        </div>
+        <div class="info-block">
+          <h4>调研局限说明</h4>
+          <p>该网站在调研期间始终无法加载，主流搜索引擎中也未检索到关于该平台的专题文章或评论。与 Awwwards、Landbook 等有丰富中文介绍资源的平台形成对比，说明其网络曝光度和知名度相对较低，可能是一个较新的或较小众的平台。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Best Designs on X -->
+    <div class="platform-card theme-pink">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">X</div>
+          <div>
+            <div class="platform-name">Best Designs on X</div>
+            <div class="platform-url">bestdesignsonx.com</div>
+          </div>
+        </div>
+        <div class="platform-badge">社媒精选 · 每小时更新</div>
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位</h4>
+          <p>专注于搜集、整理和展示来自 X（Twitter）平台的高质量设计作品的网站。通过人工筛选，将视觉设计、品牌标志、用户界面、动态图形等优秀作品汇总展示，形成实时浏览的画廊式灵感空间。目前已收录超过 6,858 件设计作品。</p>
+        </div>
+        <div class="info-block">
+          <h4>核心功能</h4>
+          <ul>
+            <li>人工精选筛选，过滤高质量作品</li>
+            <li>实时同步 X 上的创意动态</li>
+            <li>每小时更新频率，适合快节奏工作</li>
+            <li>直接链接原帖，可查看完整设计与讨论</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>展示设计类型</h4>
+          <ul>
+            <li>视觉设计（Visual Design）</li>
+            <li>品牌标志设计（Brand/Logo Design）</li>
+            <li>用户界面设计（UI Design）</li>
+            <li>动态图形设计（Motion Graphics）</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>设计哲学</h4>
+          <p>将 X/Twitter 这一最大创意分享平台的内容进行价值提炼。在海量信息中通过人工筛选提取高质量内容，体现"精选优于泛览"的理念。强调设计灵感需要紧跟最新动态，通过直接链接原帖促进设计师之间的交流与互动。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Category 2: Motion & Design Tools -->
+  <div class="category-divider">
+    <div class="dot" style="background: var(--accent-cyan);"></div>
+    <div class="line"></div>
+  </div>
+
+  <section>
+    <div class="section-header">
+      <span class="section-tag tag-tool">CATEGORY 02</span>
+      <h2>动效与设计工具</h2>
+      <p>动效灵感、微交互细节库与创作工具，连接创意与实现</p>
+    </div>
+
+    <!-- MotionSites -->
+    <div class="platform-card theme-cyan">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">M</div>
+          <div>
+            <div class="platform-name">MotionSites</div>
+            <div class="platform-url">motionsites.ai</div>
+          </div>
+        </div>
+        <div class="platform-badge">动效模板 + AI 提示词库</div>
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位</h4>
+          <p>动效网站模板画廊与 AI 设计提示词库。口号"Unlock your AI Design Superpowers"，核心用途是让设计师能"在几分钟内构建漂亮的落地页"——通过即用型提示词，复制、粘贴即可启动项目。</p>
+        </div>
+        <div class="info-block">
+          <h4>核心功能</h4>
+          <ul>
+            <li>每日更新（Fresh Drops Everyday）</li>
+            <li>分类：Design/Portfolio/Finance/Ecommerce/SaaS/Web3 等</li>
+            <li>Premium 与免费内容混合</li>
+            <li>Copy Prompt 机制：复制提示词直接复刻</li>
+            <li>Animated Backgrounds 动态背景库</li>
+            <li>关联 DesignRocket.io 学习平台</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>推广的设计趋势</h4>
+          <ul>
+            <li>AI 驱动的设计复刻：从"看灵感"到"复制提示词生成"</li>
+            <li>强动效 / 3D / 交互式 Hero Section</li>
+            <li>Web3 / 科技感视觉风格</li>
+            <li>编辑式 / 杂志风排版</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>设计哲学</h4>
+          <p>高质量动效网站不应只有大 agency 能做，借助 AI + 优质提示词，任何人都能复刻顶级视觉。代表模板包括 Custom Spaces、3D Portfolio、Sentinel（网络安全）、AI Workflow Agents、Dreamcore Landing 等。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Design Spells -->
+    <div class="platform-card theme-orange">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">S</div>
+          <div>
+            <div class="platform-name">Design Spells</div>
+            <div class="platform-url">designspells.com</div>
+          </div>
+        </div>
+        <div class="platform-badge">微交互细节灵感库 · 300+ 条</div>
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位</h4>
+          <p>产品设计细节灵感库，标语"Design details that feel like magic"。系统性地收集真实 App 中令人愉悦的微交互与设计细节，每条称为一个"Spell（咒语）"，目前已达 300+ 条并持续更新。</p>
+        </div>
+        <div class="info-block">
+          <h4>核心功能</h4>
+          <ul>
+            <li>按 App 归类：Bevel、Perplexity、Claude、YouTube 等</li>
+            <li>标签筛选：Mobile/Desktop/Tablet、Animation、Transition</li>
+            <li>Special tags：Easter egg、Skeuomorphic、Dynamic island</li>
+            <li>GIF/视频直观展示每条细节效果</li>
+            <li>赞助机制：与 Mobbin、Readymag 合作</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>推广的设计趋势</h4>
+          <ul>
+            <li>微交互即魔法：超出预期、带来惊喜的细节</li>
+            <li>彩蛋与趣味性（YouTube 彩虹进度条、Discord 哥斯拉）</li>
+            <li>拟物主义回归（Skeuomorphic）</li>
+            <li>灵动岛 / 系统级动效紧跟 Apple 平台</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>设计哲学</h4>
+          <p>伟大的产品体验藏在那些"感觉像魔法"的细节里。把抽象的"好体验"拆解成可学习、可复用的具体手法——设计师可按场景（引导、刷新、上传、彩蛋）和平台精准检索真实产品的解法。代表案例：Claude 下拉刷新、Linear 进度指示器、Dropbox 文件上传动画等。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Detail -->
+    <div class="platform-card theme-blue">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">D</div>
+          <div>
+            <div class="platform-name">Detail</div>
+            <div class="platform-url">detail.co</div>
+          </div>
+        </div>
+        <div class="platform-badge">Apple Design Award 入围</div>
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位</h4>
+          <p>面向内容创作者的 AI 视频录制与自动剪辑应用，主打"Shoot. Edit. Share."。曾获 2025 年 App Store Awards「iPad App of the Year」，并入围 2026 年 Apple Design Award 创新类 finalist。是一款以卓越设计著称的创作工具。</p>
+        </div>
+        <div class="info-block">
+          <h4>核心功能</h4>
+          <ul>
+            <li>提词器录制：自带脚本、可生成或自由发挥</li>
+            <li>Auto Edit：自动去静音、镜头切换、加标题字幕音乐</li>
+            <li>Podcast Auto Edit：多机位切换说话人</li>
+            <li>多设备多人录制</li>
+            <li>反应视频：粘贴 URL 即可录制</li>
+            <li>直播：支持 RTMP 推流到各平台</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>设计哲学</h4>
+          <p>"Less editing. More magic."——用 AI 把繁琐的后期自动化，让创作者专注表达。App Store 编辑评价"Detail 的 AI 剪辑工具让制作过程民主化，人人都能参与"。示范了如何把复杂的多机位/AI 剪辑能力包装成极简、愉悦的移动端体验。</p>
+        </div>
+        <div class="info-block">
+          <h4>对 UI 设计师的参考价值</h4>
+          <p>Detail 本身是 award-winning experience 的范本——对 UI/UX 设计师而言，它是研究 AI 功能如何优雅降阶、移动端复杂工作流如何简化、Apple HIG 级交互打磨的极佳参照对象。展示了"口袋里的视频制作团队"的极简三步流程设计。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Variant -->
+    <div class="platform-card theme-purple">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">V</div>
+          <div>
+            <div class="platform-name">Variant</div>
+            <div class="platform-url">variant.design</div>
+          </div>
+        </div>
+        <div class="platform-badge">信息受限</div>
+      </div>
+      <div class="note-box">
+        ⚠ 调研期间 variant.design 官网持续返回 Cloudflare 522（源站超时）错误，网站无法访问；归档抓取均超时失败。以下信息基于第三方导航站描述，准确性待官方确认。
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位（待确认）</h4>
+          <p>据第三方导航站（itotii.com）描述，Variant 被归类为一款创新生产力应用，旨在通过自由探索与创意发掘提升工作效率。鼓励大胆尝试、避免单一思维定式，帮助用户在深度工作中保持专注、在复杂创意过程中找到突破。</p>
+        </div>
+        <div class="info-block">
+          <h4>已知信息</h4>
+          <ul>
+            <li>第三方标签：创意、协作、探索、深度工作</li>
+            <li>提供免费试用</li>
+            <li>具体设计相关功能无法核实</li>
+            <li>建议后续直接访问官网或归档核实</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Category 3: Component Libraries -->
+  <div class="category-divider">
+    <div class="dot" style="background: var(--accent-green);"></div>
+    <div class="line"></div>
+  </div>
+
+  <section>
+    <div class="section-header">
+      <span class="section-tag tag-lib">CATEGORY 03</span>
+      <h2>UI 组件库与框架</h2>
+      <p>可直接使用的前端组件、动画库与布局模式资源</p>
+    </div>
+
+    <!-- 21st.dev -->
+    <div class="platform-card theme-green">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">21</div>
+          <div>
+            <div class="platform-name">21st.dev</div>
+            <div class="platform-url">21st.dev</div>
+          </div>
+        </div>
+        <div class="platform-badge">727K+ 用户 · 10,000+ 组件</div>
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位</h4>
+          <p>自称为"The living library of interfaces"（活的界面库），是一个社区驱动的 React 组件与模板注册中心。不是单一审美的传统组件库，而是聚合平台：众多设计工程师在此发布组件，用户可浏览、实时预览，并复制 AI-ready prompt 投递进项目。</p>
+        </div>
+        <div class="info-block">
+          <h4>关键数据</h4>
+          <ul>
+            <li>10,000+ React + Tailwind CSS 组件</li>
+            <li>2,000+ 营销区块 + 2,100+ UI 组件</li>
+            <li>727,000+ 构建者使用</li>
+            <li>聚合 700+ 设计工程师的作品</li>
+            <li>知名子库：Aceternity UI(87)、Magic UI(62)、shadcn/ui(87) 等</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>核心创新：组件即 Prompt</h4>
+          <p>"Copy the prompt, Paste it anywhere"——每个组件以 prompt 形式交付，一次复制即可在 Cursor、Claude Code、v0、Lovable、Codex 等 AI 工具中自动重建并适配你的主题。代码归属用户，可自由修改，"没有需要升级的我们"。</p>
+        </div>
+        <div class="info-block">
+          <h4>知名用户与技术栈</h4>
+          <p>Google、Meta、NVIDIA、ByteDance、Shopify、PayPal；初创团队 Vercel、Lovable、Webflow、Mistral AI 等。技术栈为 React + Tailwind CSS，遵循 shadcn/ui 约定，通过 shadcn CLI 或 AI prompt 安装。浏览全免费，每天 2 次免费复制。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- React Bits -->
+    <div class="platform-card theme-pink">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">R</div>
+          <div>
+            <div class="platform-name">React Bits</div>
+            <div class="platform-url">reactbits.dev</div>
+          </div>
+        </div>
+        <div class="platform-badge">44.2K GitHub Stars · 140+ 组件</div>
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位</h4>
+          <p>"面向创意开发者的 React 组件"，提供高可定制的动画组件与背景，能"拖入项目即让其脱颖而出"。由 David Haz 维护，开源在 GitHub，星标达 44.2K，自称是"React 增长最快的组件库"。被 shadcn 本人评价为"next level"。</p>
+        </div>
+        <div class="info-block">
+          <h4>关键组件分类</h4>
+          <ul>
+            <li><strong>Backgrounds</strong>：Dot Field、Line Waves、Soft Aurora、Ballpit、Radar 等</li>
+            <li><strong>Animations</strong>：Blob Cursor、Pixel Trail、Magic Rings、Ribbons、Splash Cursor 等</li>
+            <li><strong>Text Animations</strong>：Shiny Text 等</li>
+            <li><strong>Components</strong>：Dock、Option Wheel 等</li>
+            <li><strong>可视化编辑器</strong>：三个免费调参工具</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>设计哲学</h4>
+          <p>"Pick Your Stack"——每个组件提供四种变体：JS+CSS、TS+CSS、JS+Tailwind、TS+Tailwind。组件被复制进代码库，归开发者所有。强调艺术性与视觉冲击力，被誉为"最具艺术感的 UI 组件库"和"React 终极视觉动画库"。</p>
+        </div>
+        <div class="info-block">
+          <h4>设计趋势引领</h4>
+          <p>引领视觉动画库潮流，Splash Cursor（飞溅光标）、Blob Cursor、液态/金属质感动画等交互特效成为流行趋势。将"组件注册中心 + 动态条目"理念推向新高度。开源且永久免费，适用于落地页、营销页、作品集等需要"闪耀"的页面。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Eldora UI -->
+    <div class="platform-card theme-orange">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">E</div>
+          <div>
+            <div class="platform-name">Eldora UI</div>
+            <div class="platform-url">eldoraui.site</div>
+          </div>
+        </div>
+        <div class="platform-badge">150+ 动画组件 · shadcn 伴侣库</div>
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位</h4>
+          <p>专为设计工程师打造的开源 UI 库，提供丰富的动画组件并融合现代化 UI 元素，定位为 shadcn/ui 的"完美伴侣"。由 Karthik Mudunuri 开发，GitHub 星标约 1.9K，目前处于 BETA 阶段。</p>
+        </div>
+        <div class="info-block">
+          <h4>特色组件</h4>
+          <ul>
+            <li><strong>Cobeglobe</strong>：交互式 3D 地球仪，支持拖拽、自动旋转</li>
+            <li><strong>Spotlight Card</strong>：聚光灯效果卡片</li>
+            <li><strong>Particles</strong>：粒子效果组件</li>
+            <li><strong>Search</strong>：快速、可组合、无样式命令菜单</li>
+            <li><strong>Blocks</strong>：完整区块（Bentogrid、Pricing、Map 等）</li>
+            <li>支持"Open in v0"一键在 v0.dev 中打开</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>设计哲学</h4>
+          <p>复制粘贴模式，可复用组件直接复制进 web 应用，归开发者所有。与 shadcn/ui 深度兼容，强调"通用兼容性"：与 Next.js、React、HTML 乃至 Apple、GitHub、OpenAI 风格无缝适配。注重动画的实用性与美观并重。</p>
+        </div>
+        <div class="info-block">
+          <h4>技术栈与趋势</h4>
+          <p>React + TypeScript + Tailwind CSS + Motion（Framer Motion）。推动"设计工程师"角色定位的 UI 库潮流，将动画从点缀提升为核心。3D 地球仪、聚光灯卡片、粒子效果等沉浸式视觉成为营销页标配趋势。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bento Grids -->
+    <div class="platform-card theme-blue">
+      <div class="platform-header">
+        <div class="platform-title">
+          <div class="platform-icon">B</div>
+          <div>
+            <div class="platform-name">Bento Grids</div>
+            <div class="platform-url">bentogrids.com</div>
+          </div>
+        </div>
+        <div class="platform-badge">Bento 布局灵感画廊</div>
+      </div>
+      <div class="platform-body">
+        <div class="info-block">
+          <h4>平台定位</h4>
+          <p>专门收集"Bento Grid（便当盒网格）"布局设计案例的灵感画廊网站。不是组件代码库，而是设计参考/灵感聚合平台，展示来自全球真实公司网站的 bento grid 设计实例，并提供免费 bento 模板。</p>
+        </div>
+        <div class="info-block">
+          <h4>收录案例</h4>
+          <ul>
+            <li>Apple（苹果官网的 bento grid）</li>
+            <li>Vercel 的 Geist Design System</li>
+            <li>Gitbook、Medusa、Nuxt Labs、Neon、Tuple</li>
+            <li>Tailwind UI、Frame.io、Mintlify、Help Scout</li>
+            <li>Chroma、Kent C. Dodds、Alfa Bank 等</li>
+          </ul>
+        </div>
+        <div class="info-block">
+          <h4>设计哲学</h4>
+          <p>推广 Bento Grid 布局范式：灵感源自日式便当盒，将图文、视频、按钮等内容以模块化网格自由组合，"像乐高一样好玩又高效"。强调模块化、信息密度、视觉层次与留白的平衡，体现"少即是多"与"功能即美学"。</p>
+        </div>
+        <div class="info-block">
+          <h4>设计趋势</h4>
+          <p>Bento Grid 已成为 2025 年网站设计的重要趋势，被 Apple 及众多新锐 SaaS 品牌采用以"出圈"并提升转化率。该网站本身即是这一趋势的风向标与策展地，记录了 bento 布局从 Apple 引领到全行业普及的演变，推动从传统等分网格向"不规则、模块化、内容自适应"的便当盒布局转变。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Cross-Platform Comparison -->
+  <div class="category-divider">
+    <div class="dot" style="background: var(--accent-pink);"></div>
+    <div class="line"></div>
+  </div>
+
+  <section>
+    <div class="section-header">
+      <span class="section-tag tag-trend">COMPARISON</span>
+      <h2>跨平台对比分析</h2>
+      <p>12 个平台的全维度横向比较</p>
+    </div>
+
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>平台</th>
+            <th>类型</th>
+            <th>核心价值</th>
+            <th>技术栈/形式</th>
+            <th>规模/热度</th>
+            <th>独特优势</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Awwwards</strong></td>
+            <td>评奖平台</td>
+            <td>行业权威设计评分与奖项</td>
+            <td>Web 画廊</td>
+            <td>6,073+ 代理商</td>
+            <td>多维评分体系 + Academy 课程</td>
+          </tr>
+          <tr>
+            <td><strong>Landbook</strong></td>
+            <td>灵感画廊</td>
+            <td>按页面类型分类的精选案例</td>
+            <td>Web 画廊</td>
+            <td>每日更新</td>
+            <td>页面类型细分（Pricing/SignUp 等）</td>
+          </tr>
+          <tr>
+            <td><strong>Design Everywhere</strong></td>
+            <td>灵感聚合</td>
+            <td>多渠道设计灵感（待确认）</td>
+            <td>Web 画廊</td>
+            <td>信息有限</td>
+            <td>待官网恢复后确认</td>
+          </tr>
+          <tr>
+            <td><strong>Best Designs on X</strong></td>
+            <td>社媒精选</td>
+            <td>X/Twitter 优质设计策展</td>
+            <td>Web 画廊</td>
+            <td>6,858+ 作品</td>
+            <td>每小时更新 + 链接原帖</td>
+          </tr>
+          <tr>
+            <td><strong>MotionSites</strong></td>
+            <td>动效模板库</td>
+            <td>动效官网模板 + AI 提示词</td>
+            <td>Prompt + 模板</td>
+            <td>每日更新</td>
+            <td>Copy Prompt 直接复刻</td>
+          </tr>
+          <tr>
+            <td><strong>Design Spells</strong></td>
+            <td>微交互库</td>
+            <td>真实 App 的"魔法级"细节</td>
+            <td>GIF + 标签</td>
+            <td>300+ Spells</td>
+            <td>按 App/场景/平台精准检索</td>
+          </tr>
+          <tr>
+            <td><strong>Detail</strong></td>
+            <td>创作工具</td>
+            <td>Apple 设计大奖级移动体验</td>
+            <td>iOS/iPad App</td>
+            <td>Apple Design Award</td>
+            <td>AI 剪辑民主化的设计范本</td>
+          </tr>
+          <tr>
+            <td><strong>Variant</strong></td>
+            <td>生产力工具</td>
+            <td>创意探索与深度工作（待确认）</td>
+            <td>待确认</td>
+            <td>官网宕机</td>
+            <td>待核实</td>
+          </tr>
+          <tr>
+            <td><strong>21st.dev</strong></td>
+            <td>组件注册中心</td>
+            <td>活的界面库 + AI Prompt 交付</td>
+            <td>React + Tailwind</td>
+            <td>10,000+ / 727K 用户</td>
+            <td>组件即 Prompt 范式</td>
+          </tr>
+          <tr>
+            <td><strong>React Bits</strong></td>
+            <td>动画组件库</td>
+            <td>创意开发者的视觉动画组件</td>
+            <td>React + TS/JS</td>
+            <td>140+ / 44.2K Stars</td>
+            <td>四技术栈变体 + 可视化编辑器</td>
+          </tr>
+          <tr>
+            <td><strong>Eldora UI</strong></td>
+            <td>动画 UI 库</td>
+            <td>shadcn/ui 伴侣动画库</td>
+            <td>React + TS + Motion</td>
+            <td>150+ 组件 / 1.9K Stars</td>
+            <td>3D 地球仪 + v0.dev 集成</td>
+          </tr>
+          <tr>
+            <td><strong>Bento Grids</strong></td>
+            <td>布局灵感画廊</td>
+            <td>Bento Grid 布局案例策展</td>
+            <td>CSS Grid（框架无关）</td>
+            <td>数百案例</td>
+            <td>免费模板 + 行业风向标</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Design Trends -->
+  <section>
+    <div class="section-header">
+      <span class="section-tag tag-trend">TRENDS</span>
+      <h2>设计趋势洞察</h2>
+      <p>从12个平台中提炼的六大 UI 设计趋势</p>
+    </div>
+
+    <div class="trend-grid">
+      <div class="trend-card" style="border-color: rgba(124, 58, 237, 0.2);">
+        <div class="trend-icon" style="background: rgba(124, 58, 237, 0.15); color: var(--accent-purple);">01</div>
+        <h4>组件即 Prompt</h4>
+        <p>21st.dev 开创的"组件即 Prompt"范式正在颠覆传统组件库模式。设计师不再安装依赖，而是复制一段 AI-ready prompt，投递进 Cursor、v0、Claude Code 等工具中自动重建并适配主题。代码归属用户，没有升级负担。</p>
+      </div>
+      <div class="trend-card" style="border-color: rgba(6, 182, 212, 0.2);">
+        <div class="trend-icon" style="background: rgba(6, 182, 212, 0.15); color: var(--accent-cyan);">02</div>
+        <h4>动效即标配</h4>
+        <p>React Bits（44.2K Stars）和 Eldora UI 的爆发式增长表明，动画已从"锦上添花"变为"核心体验"。Splash Cursor、Blob Cursor、液态金属、3D 地球仪等沉浸式视觉特效正成为营销页和产品页的标配。</p>
+      </div>
+      <div class="trend-card" style="border-color: rgba(16, 185, 129, 0.2);">
+        <div class="trend-icon" style="background: rgba(16, 185, 129, 0.15); color: var(--accent-green);">03</div>
+        <h4>策展即效率</h4>
+        <p>Best Designs on X（每小时更新 6,858+ 作品）和 Design Spells（300+ 微交互细节）的流行说明：在海量信息时代，人工精选的高质量灵感库比泛览更高效。设计师越来越依赖策展平台加速决策。</p>
+      </div>
+      <div class="trend-card" style="border-color: rgba(236, 72, 153, 0.2);">
+        <div class="trend-icon" style="background: rgba(236, 72, 153, 0.15); color: var(--accent-pink);">04</div>
+        <h4>Bento Grid 普及化</h4>
+        <p>Bento Grids 画廊收录 Apple、Vercel、Gitbook 等顶级品牌案例，证明便当盒布局已从 Apple 引领的设计实验演变为全行业标配。模块化、不规则、内容自适应的网格正在取代传统等分布局。</p>
+      </div>
+      <div class="trend-card" style="border-color: rgba(245, 158, 11, 0.2);">
+        <div class="trend-icon" style="background: rgba(245, 158, 11, 0.15); color: var(--accent-orange);">05</div>
+        <h4>微交互的情感化</h4>
+        <p>Design Spells 的"Spell"概念（YouTube 彩虹进度条、Discord 哥斯拉彩蛋）揭示：伟大的产品体验藏在"感觉像魔法"的细节里。拟物主义回归、灵动岛动效、彩蛋与趣味性正成为差异化竞争的关键。</p>
+      </div>
+      <div class="trend-card" style="border-color: rgba(59, 130, 246, 0.2);">
+        <div class="trend-icon" style="background: rgba(59, 130, 246, 0.15); color: var(--accent-blue);">06</div>
+        <h4>AI 民主化创作</h4>
+        <p>MotionSites 的 Copy Prompt 机制和 Detail 的 AI 自动剪辑共同指向一个趋势：AI 正在消除创作门槛。从"看灵感"到"复制提示词直接生成"，从"繁琐后期"到"一键成片"，高质量产出不再是大 agency 的专利。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Usage Matrix -->
+  <section>
+    <div class="section-header">
+      <span class="section-tag tag-trend">USAGE GUIDE</span>
+      <h2>使用场景矩阵</h2>
+      <p>不同设计需求下的平台选择建议</p>
+    </div>
+
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>设计需求场景</th>
+            <th>推荐平台</th>
+            <th>使用方式</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>寻找网页设计灵感</td>
+            <td>Awwwards → Landbook → Best Designs on X</td>
+            <td>按奖项/页面类型/社媒趋势三级递进浏览</td>
+          </tr>
+          <tr>
+            <td>快速搭建落地页</td>
+            <td>MotionSites → 21st.dev</td>
+            <td>复制动效模板 Prompt + 获取营销区块组件</td>
+          </tr>
+          <tr>
+            <td>提升微交互品质</td>
+            <td>Design Spells</td>
+            <td>按场景/平台检索真实 App 的交互细节解法</td>
+          </tr>
+          <tr>
+            <td>为页面添加动画特效</td>
+            <td>React Bits → Eldora UI</td>
+            <td>获取 140+ 动画组件 + 3D/粒子等沉浸式效果</td>
+          </tr>
+          <tr>
+            <td>设计 Bento Grid 布局</td>
+            <td>Bento Grids</td>
+            <td>参考 Apple/Vercel 等真实案例 + 免费模板起步</td>
+          </tr>
+          <tr>
+            <td>学习 Apple 级交互设计</td>
+            <td>Detail</td>
+            <td>研究 AI 功能如何优雅降阶、复杂工作流如何简化</td>
+          </tr>
+          <tr>
+            <td>AI 驱动的组件开发</td>
+            <td>21st.dev → React Bits</td>
+            <td>Prompt 投递到 AI 工具 + 四技术栈变体自由选择</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Conclusion -->
+  <section>
+    <div class="section-header">
+      <span class="section-tag tag-trend">CONCLUSION</span>
+      <h2>结论与洞察</h2>
+    </div>
+    <div class="platform-card theme-purple">
+      <div style="font-size: 15px; color: var(--text-secondary); line-height: 1.9;">
+        <p style="margin-bottom: 16px;">
+          <strong style="color: var(--text-primary);">1. 生态分层清晰。</strong>
+          12 个平台自然形成三个层次：灵感层（Awwwards、Landbook 等画廊）负责"看"——提供视觉参考和趋势感知；工具层（MotionSites、Design Spells、Detail）负责"想"——拆解动效逻辑和交互细节；组件层（21st.dev、React Bits、Eldora UI）负责"做"——提供可直接使用的代码。设计师应根据所处设计阶段选择对应层次的平台。
+        </p>
+        <p style="margin-bottom: 16px;">
+          <strong style="color: var(--text-primary);">2. AI 重塑交付链路。</strong>
+          21st.dev 的"组件即 Prompt"和 MotionSites 的"Copy Prompt"机制标志着设计资源交付方式的根本性变革。传统的"浏览→参考→手动实现"链路正在被"浏览→复制 Prompt→AI 自动生成"取代，设计效率呈指数级提升。这一趋势将持续深化，组件库与 AI 工具的集成将成为标配。
+        </p>
+        <p style="margin-bottom: 16px;">
+          <strong style="color: var(--text-primary);">3. 动效从可选变为必选。</strong>
+          React Bits 的 44.2K Stars 和 Eldora UI 的快速增长证明：用户对动效体验的期望已从"加分项"变为"基本要求"。Splash Cursor、液态金属、3D 交互等曾经只属于顶级 agency 的特效，如今通过这些组件库变得触手可及。不会使用动效的前端项目将在视觉竞争力上明显落后。
+        </p>
+        <p style="margin-bottom: 16px;">
+          <strong style="color: var(--text-primary);">4. 策展价值持续上升。</strong>
+          在信息过载的时代，Best Designs on X（每小时从海量推文中精选）和 Design Spells（从真实 App 中提取微交互细节）的成功表明：人工策展的价值不降反升。设计师越来越需要"已筛选、已分类、已标注"的高质量参考，而非泛览原始内容。
+        </p>
+        <p>
+          <strong style="color: var(--text-primary);">5. Bento Grid 成为通用语言。</strong>
+          Bento Grids 画廊记录了从 Apple 到全行业的布局范式迁移。便当盒网格以其模块化、高信息密度、视觉层次清晰的特点，成为 SaaS 产品页、功能展示页、定价页的通用布局语言。掌握 Bento Grid 设计已成为现代 UI 设计师的基本功。
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <div class="footer">
+    <p>UI Design Resources Research Report · 2026-07-29</p>
+    <p style="margin-top: 8px;">覆盖 12 个平台 · 3 大类别 · 6 项设计趋势洞察</p>
+  </div>
+
+</div>
+
+<script>
+  // Scroll animation
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('visible');
+      }
+    });
+  }, { threshold: 0.1 });
+
+  document.querySelectorAll('.platform-card, .trend-card, .stat-item').forEach(el => {
+    el.classList.add('fade-in');
+    observer.observe(el);
+  });
+</script>
+
+</body>
+</html>

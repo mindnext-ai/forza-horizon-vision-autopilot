@@ -1,0 +1,544 @@
+2026-8-14-22:49
+==========================================================
+  Forza VisionAI - Original GitHub source (FH4 adapted)
+==========================================================
+
+  [1] Original drive (broadcast + overlay)
+  [2] Original drive (broadcast only)
+  [3] Data collection (collect_data.py)
+  [4] V3 drive (run_v3, broadcast + overlay)
+  [5] V3 drive (original weights, broadcast + overlay)
+  [6] V3 drive (run_v3, broadcast only)
+  [7] V4 drive (run_v4, broadcast + overlay)
+  [8] V4 drive (original weights, broadcast + overlay)
+  [Q] Quit
+
+Enter choice [1-8/Q]: 7
+
+Starting V4 drive (run_v4 weights, broadcast + overlay) ...
+  - model: E:\Desktop\Codex智驾\one-click-packages\..\data\models\run_v4 (model_v4_*.pt)
+  - VLA attention + 8 candidates + world model + safety field
+  - F9 AI toggle, F10/F11 command, F12 blue line, Ctrl+C quit
+
+[V3] CUDA 加速已启用: cudnn.benchmark + TF32
+加载: ../data/models/run_v4\model_v4_39.pt
+[V4] loaded V4 weights: missing 0 / extra 0
+设备: cuda
+[V3] 语言指令 [0] follow the racing line
+[V3] 安全管道已启用 (增益 + 7项检查 + 平滑); 蓝色引导线修正关闭 (F12 切换)
+[V4] 安全风险场已启用 (K=8 候选轨迹 + 世界模型 5 步 rollout @ 10.0Hz)
+转向标定: ../data/steer_calibration.json
+仪表盘: http://localhost:8777/
+遥测: UDP 0.0.0.0:5606
+轨迹蒙版已开启 (预测路径 + 车道走廊 + 引导线蒙版)
+注意力热度图: 开启 (F1 切换, 5.0Hz)
+窗口: 极限竞速：地平线 4
+按 F9 切换接管  Ctrl+C 退出
+Exception in thread Thread-5 (_run):
+Traceback (most recent call last):
+  File "D:\anaconda\envs\forza-visionai\Lib\threading.py", line 1045, in _bootstrap_inner
+    self.run()
+  File "D:\anaconda\envs\forza-visionai\Lib\threading.py", line 982, in run
+    self._target(*self._args, **self._kwargs)
+  File "E:\Desktop\Codex智驾\forza-visionai-research\drive_v4.py", line 526, in _run
+    from overlay_win import (
+  File "E:\Desktop\Codex智驾\forza-visionai-research\overlay_win.py", line 91, in <module>
+    user32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+    ^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\anaconda\envs\forza-visionai\Lib\ctypes\__init__.py", line 389, in __getattr__
+    func = self.__getitem__(name)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\anaconda\envs\forza-visionai\Lib\ctypes\__init__.py", line 394, in __getitem__
+    func = self._FuncPtr((name_or_ordinal, self))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: function 'GetModuleHandleW' not found
+[V3] 车辆检测已启用 (10.0Hz, 置信度>=0.35, 自动减速开)
+[等待] 帧缓存=76 遥测=0s前 race_on=0 enabled=False
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+[观察] speed= 14.7 steer=-0.026(cmd-0.316) a=0.41 b=0.00 slip=0.08 safety=NONE dang=0.00 cars=0 v4=0.01/0.01 cmd=follow the rac
+[观察] speed= 13.2 steer=-0.065(cmd-0.372) a=0.82 b=0.00 slip=0.22 safety=NONE dang=0.00 cars=0 v4=0.02/0.04 cmd=follow the rac
+[观察] speed= 11.9 steer=-0.013(cmd-0.264) a=0.78 b=0.00 slip=0.22 safety=NONE dang=0.00 cars=0 v4=0.01/0.01 cmd=follow the rac
+[观察] speed= 10.8 steer=-0.161(cmd-0.505) a=0.84 b=0.00 slip=0.26 safety=NONE dang=0.00 cars=0 v4=0.06/0.12 cmd=follow the rac
+
+>>> AI 接管: 开启
+speed= 12.4 steer=-0.021(cmd-0.349) a=0.91 b=0.00 slip=0.32 safety=NONE dang=0.00 cars=0 v4=0.04/0.11 cmd=follow the rac
+speed= 17.3 steer=+0.019(cmd+0.380) a=0.43 b=0.00 slip=0.23 safety=NONE dang=0.00 cars=0 v4=0.04/0.03 cmd=follow the rac
+speed= 16.2 steer=-0.071(cmd-0.381) a=0.45 b=0.00 slip=0.08 safety=NONE dang=0.00 cars=0 v4=0.08/0.12 cmd=follow the rac
+speed= 17.9 steer=-0.009(cmd-0.270) a=0.59 b=0.00 slip=0.12 safety=NONE dang=0.00 cars=0 v4=0.23/0.03 cmd=follow the rac
+speed= 20.2 steer=+0.032(cmd+0.338) a=0.80 b=0.00 slip=0.20 safety=NONE dang=0.00 cars=0 v4=0.03/0.02 cmd=follow the rac
+speed= 20.4 steer=+0.072(cmd+0.402) a=0.14 b=0.00 slip=0.04 safety=NONE dang=0.00 cars=0 v4=0.04/0.04 cmd=follow the rac
+speed= 14.8 steer=+0.071(cmd+0.427) a=0.45 b=0.00 slip=0.10 safety=NONE dang=0.00 cars=0 v4=0.01/0.02 cmd=follow the rac
+speed= 15.5 steer=+0.271(cmd+0.510) a=0.00 b=0.09 slip=0.39 safety=SLOW_DOWN dang=0.00 cars=0 v4=0.05/0.02 cmd=follow the rac
+speed= 13.9 steer=+0.099(cmd+0.399) a=0.14 b=0.00 slip=0.20 safety=NONE dang=0.00 cars=0 v4=0.24/0.10 cmd=follow the rac
+speed= 11.9 steer=+0.262(cmd+0.545) a=0.08 b=0.00 slip=0.03 safety=NONE dang=0.00 cars=0 v4=0.32/0.13 cmd=follow the rac
+speed= 11.9 steer=-0.004(cmd-0.296) a=0.87 b=0.00 slip=0.34 safety=NONE dang=0.00 cars=0 v4=0.23/0.01 cmd=follow the rac
+speed= 15.8 steer=-0.029(cmd+0.438) a=0.17 b=0.00 slip=0.08 safety=CORRECT dang=0.00 cars=0 v4=0.26/0.06 cmd=follow the rac
+speed= 14.3 steer=+0.382(cmd+0.505) a=0.00 b=0.35 slip=0.06 safety=SLOW_DOWN dang=0.00 cars=0 v4=0.36/0.11 cmd=follow the rac
+speed= 11.4 steer=+0.183(cmd+0.555) a=0.27 b=0.00 slip=0.16 safety=NONE dang=0.00 cars=0 v4=0.33/0.15 cmd=follow the rac
+speed= 10.9 steer=-0.025(cmd-0.340) a=0.45 b=0.00 slip=0.10 safety=NONE dang=0.00 cars=0 v4=0.03/0.03 cmd=follow the rac
+speed= 12.4 steer=-0.010(cmd-0.287) a=0.49 b=0.00 slip=0.11 safety=NONE dang=0.00 cars=0 v4=0.01/0.03 cmd=follow the rac
+speed= 15.7 steer=-0.048(cmd-0.334) a=0.31 b=0.00 slip=0.05 safety=NONE dang=0.00 cars=0 v4=0.03/0.02 cmd=follow the rac
+speed= 13.9 steer=+0.061(cmd+0.374) a=0.16 b=0.00 slip=0.03 safety=NONE dang=0.00 cars=0 v4=0.02/0.02 cmd=follow the rac
+speed= 11.2 steer=-0.061(cmd-0.346) a=0.10 b=0.00 slip=0.02 safety=NONE dang=0.00 cars=0 v4=0.03/0.08 cmd=follow the rac
+speed=  8.1 steer=+0.036(cmd+0.330) a=0.06 b=0.00 slip=0.12 safety=NONE dang=0.00 cars=0 v4=0.27/0.14 cmd=follow the rac
+speed=  5.2 steer=-0.037(cmd-0.318) a=0.05 b=0.00 slip=0.29 safety=NONE dang=0.00 cars=0 v4=0.43/0.22 cmd=follow the rac
+speed=  3.0 steer=-0.074(cmd-0.378) a=0.00 b=0.11 slip=0.46 safety=NONE dang=0.44 cars=1 v4=0.26/0.20 cmd=follow the rac
+speed=  2.4 steer=-0.000(cmd-0.262) a=0.00 b=0.00 slip=0.09 safety=CAR_DANGER dang=0.59 cars=1 v4=0.11/0.10 cmd=follow the rac
+speed=  2.2 steer=-0.042(cmd-0.341) a=0.04 b=0.00 slip=0.07 safety=NONE dang=0.34 cars=1 v4=0.12/0.13 cmd=follow the rac
+speed=  1.6 steer=-0.040(cmd-0.345) a=0.03 b=0.00 slip=0.02 safety=NONE dang=0.47 cars=1 v4=0.01/0.03 cmd=follow the rac
+speed=  0.5 steer=+0.042(cmd+0.335) a=0.00 b=0.00 slip=0.02 safety=NONE dang=0.54 cars=1 v4=0.02/0.03 cmd=follow the rac
+speed=  8.5 steer=+0.211(cmd+0.475) a=0.00 b=0.00 slip=0.22 safety=CAR_DANGER dang=0.54 cars=1 v4=0.22/0.20 cmd=follow the rac
+speed=  8.1 steer=+0.004(cmd+0.270) a=0.19 b=0.00 slip=0.04 safety=NONE dang=0.41 cars=1 v4=0.28/0.03 cmd=follow the rac
+speed=  5.4 steer=+0.044(cmd+0.354) a=0.07 b=0.00 slip=0.03 safety=NONE dang=0.00 cars=0 v4=0.31/0.10 cmd=follow the rac
+speed=  4.1 steer=-0.012(cmd-0.265) a=0.11 b=0.00 slip=0.02 safety=NONE dang=0.33 cars=1 v4=0.44/0.22 cmd=follow the rac
+speed=  3.2 steer=-0.050(cmd-0.422) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.46 cars=1 v4=0.46/0.29 cmd=follow the rac
+speed=  2.3 steer=-0.022(cmd-0.311) a=0.11 b=0.00 slip=0.02 safety=NONE dang=0.44 cars=1 v4=0.59/0.32 cmd=follow the rac
+speed=  1.9 steer=-0.029(cmd-0.316) a=0.11 b=0.00 slip=0.07 safety=NONE dang=0.47 cars=1 v4=0.53/0.30 cmd=follow the rac
+speed=  0.9 steer=-0.009(cmd-0.270) a=0.11 b=0.00 slip=0.04 safety=NONE dang=0.43 cars=1 v4=0.42/0.21 cmd=follow the rac
+speed=  0.0 steer=-0.051(cmd-0.364) a=0.08 b=0.00 slip=0.07 safety=NONE dang=0.42 cars=1 v4=0.40/0.23 cmd=follow the rac
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+speed=  0.0 steer=-0.072(cmd-0.400) a=0.08 b=0.00 slip=0.48 safety=NONE dang=0.29 cars=1 v4=0.42/0.27 cmd=follow the rac
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+speed=  0.0 steer=-0.106(cmd-0.442) a=0.01 b=0.00 slip=0.44 safety=NONE dang=0.39 cars=1 v4=0.45/0.33 cmd=follow the rac
+speed=  0.0 steer=-0.067(cmd-0.385) a=0.05 b=0.00 slip=0.37 safety=NONE dang=0.44 cars=1 v4=0.42/0.24 cmd=follow the rac
+speed=  0.0 steer=-0.085(cmd-0.405) a=0.16 b=0.00 slip=0.40 safety=NONE dang=0.36 cars=1 v4=0.43/0.28 cmd=follow the rac
+speed=  4.9 steer=+0.078(cmd+0.395) a=0.00 b=0.00 slip=0.10 safety=CAR_DANGER dang=0.57 cars=1 v4=0.27/0.06 cmd=follow the rac
+speed=  3.3 steer=+0.047(cmd+0.349) a=0.00 b=0.00 slip=0.08 safety=CAR_DANGER dang=0.56 cars=1 v4=0.37/0.17 cmd=follow the rac
+speed=  2.5 steer=+0.053(cmd+0.350) a=0.00 b=0.00 slip=0.17 safety=CAR_DANGER dang=0.57 cars=1 v4=0.35/0.14 cmd=follow the rac
+speed=  2.1 steer=+0.047(cmd+0.298) a=0.00 b=0.00 slip=0.10 safety=CAR_DANGER dang=0.55 cars=1 v4=0.39/0.21 cmd=follow the rac
+speed=  1.7 steer=-0.012(cmd-0.281) a=0.18 b=0.00 slip=0.10 safety=NONE dang=0.47 cars=1 v4=0.43/0.21 cmd=follow the rac
+speed=  1.4 steer=-0.063(cmd-0.320) a=0.09 b=0.00 slip=0.08 safety=CORRECT dang=0.46 cars=1 v4=0.45/0.23 cmd=follow the rac
+speed=  0.7 steer=+0.038(cmd+0.331) a=0.26 b=0.00 slip=0.20 safety=NONE dang=0.50 cars=1 v4=0.34/0.13 cmd=follow the rac
+speed=  4.9 steer=+0.062(cmd-0.363) a=0.64 b=0.00 slip=0.25 safety=CORRECT dang=0.37 cars=1 v4=0.31/0.18 cmd=follow the rac
+speed=  7.9 steer=-0.125(cmd-0.524) a=0.56 b=0.00 slip=0.27 safety=CORRECT dang=0.43 cars=1 v4=0.15/0.20 cmd=follow the rac
+speed= 15.6 steer=-0.099(cmd-0.416) a=0.88 b=0.00 slip=0.28 safety=NONE dang=0.31 cars=1 v4=0.03/0.04 cmd=follow the rac
+speed= 17.1 steer=+0.027(cmd+0.348) a=0.00 b=0.00 slip=0.10 safety=CAR_DANGER dang=0.48 cars=1 v4=0.05/0.05 cmd=follow the rac
+speed= 14.9 steer=-0.453(cmd-0.518) a=0.00 b=0.57 slip=0.03 safety=SLOW_DOWN dang=0.39 cars=1 v4=0.48/0.25 cmd=follow the rac
+speed=  9.7 steer=+0.005(cmd+0.281) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.50 cars=1 v4=0.00/0.00 cmd=follow the rac
+speed=  8.1 steer=-0.004(cmd+0.000) a=0.00 b=0.00 slip=0.03 safety=CAR_DANGER dang=0.47 cars=1 v4=0.00/0.00 cmd=follow the rac
+speed=  6.9 steer=-0.016(cmd-0.289) a=0.07 b=0.00 slip=0.05 safety=NONE dang=0.00 cars=0 v4=0.01/0.02 cmd=follow the rac
+speed=  5.5 steer=-0.024(cmd-0.293) a=0.00 b=0.00 slip=0.08 safety=CAR_DANGER dang=0.52 cars=1 v4=0.00/0.02 cmd=follow the rac
+speed=  4.5 steer=+0.004(cmd+0.263) a=0.03 b=0.00 slip=0.02 safety=NONE dang=0.25 cars=1 v4=0.22/0.01 cmd=follow the rac
+speed=  3.9 steer=+0.066(cmd+0.375) a=0.00 b=0.00 slip=0.03 safety=CAR_DANGER dang=0.49 cars=1 v4=0.28/0.07 cmd=follow the rac
+speed=  3.3 steer=-0.038(cmd-0.343) a=0.00 b=0.00 slip=0.07 safety=CAR_DANGER dang=0.50 cars=1 v4=0.20/0.02 cmd=follow the rac
+speed=  3.1 steer=+0.006(cmd-0.267) a=0.00 b=0.00 slip=0.06 safety=CAR_DANGER dang=0.52 cars=1 v4=0.26/0.03 cmd=follow the rac
+speed=  2.9 steer=+0.059(cmd+0.364) a=0.05 b=0.00 slip=0.04 safety=NONE dang=0.43 cars=1 v4=0.27/0.07 cmd=follow the rac
+speed=  2.8 steer=-0.033(cmd-0.318) a=0.00 b=0.00 slip=0.04 safety=CAR_DANGER dang=0.48 cars=1 v4=0.23/0.03 cmd=follow the rac
+speed=  2.8 steer=+0.045(cmd+0.339) a=0.00 b=0.00 slip=0.07 safety=CAR_DANGER dang=0.46 cars=1 v4=0.28/0.06 cmd=follow the rac
+speed=  2.8 steer=+0.007(cmd+0.278) a=0.00 b=0.00 slip=0.10 safety=CAR_DANGER dang=0.50 cars=1 v4=0.26/0.05 cmd=follow the rac
+speed=  2.8 steer=+0.021(cmd+0.296) a=0.00 b=0.00 slip=0.06 safety=CAR_DANGER dang=0.52 cars=1 v4=0.25/0.04 cmd=follow the rac
+speed=  2.8 steer=-0.016(cmd-0.285) a=0.00 b=0.00 slip=0.09 safety=CAR_DANGER dang=0.53 cars=1 v4=0.23/0.03 cmd=follow the rac
+speed=  2.8 steer=-0.022(cmd-0.277) a=0.00 b=0.00 slip=0.07 safety=CAR_DANGER dang=0.47 cars=1 v4=0.24/0.04 cmd=follow the rac
+speed=  2.9 steer=-0.012(cmd-0.275) a=0.00 b=0.00 slip=0.08 safety=CAR_DANGER dang=0.49 cars=1 v4=0.26/0.05 cmd=follow the rac
+speed=  2.9 steer=+0.023(cmd+0.310) a=0.17 b=0.00 slip=0.21 safety=NONE dang=0.39 cars=1 v4=0.29/0.09 cmd=follow the rac
+speed=  2.9 steer=+0.025(cmd+0.321) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.48 cars=1 v4=0.29/0.08 cmd=follow the rac
+speed=  2.9 steer=-0.015(cmd-0.279) a=0.04 b=0.00 slip=0.02 safety=NONE dang=0.44 cars=1 v4=0.29/0.09 cmd=follow the rac
+speed=  2.9 steer=-0.029(cmd-0.312) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.46 cars=1 v4=0.29/0.09 cmd=follow the rac
+speed=  2.9 steer=+0.003(cmd+0.264) a=0.04 b=0.00 slip=0.03 safety=NONE dang=0.40 cars=1 v4=0.29/0.08 cmd=follow the rac
+speed=  2.9 steer=+0.035(cmd+0.322) a=0.04 b=0.00 slip=0.03 safety=NONE dang=0.44 cars=1 v4=0.32/0.10 cmd=follow the rac
+speed=  2.8 steer=+0.040(cmd+0.337) a=0.06 b=0.00 slip=0.04 safety=NONE dang=0.44 cars=1 v4=0.32/0.10 cmd=follow the rac
+speed=  2.8 steer=+0.033(cmd+0.333) a=0.00 b=0.00 slip=0.03 safety=CAR_DANGER dang=0.50 cars=1 v4=0.31/0.10 cmd=follow the rac
+speed=  2.8 steer=-0.032(cmd-0.286) a=0.00 b=0.00 slip=0.09 safety=CAR_EMERGENCY dang=0.73 cars=2 v4=0.22/0.05 cmd=follow the rac
+speed=  2.8 steer=-0.057(cmd-0.376) a=0.00 b=0.00 slip=0.05 safety=CAR_DANGER dang=0.48 cars=2 v4=0.02/0.03 cmd=follow the rac
+speed=  2.8 steer=+0.008(cmd+0.262) a=0.00 b=0.00 slip=0.16 safety=CAR_DANGER dang=0.49 cars=2 v4=0.09/0.08 cmd=follow the rac
+speed=  2.7 steer=-0.014(cmd-0.263) a=0.00 b=0.00 slip=0.11 safety=CAR_DANGER dang=0.48 cars=1 v4=0.09/0.09 cmd=follow the rac
+speed=  2.7 steer=+0.027(cmd+0.307) a=0.09 b=0.00 slip=0.11 safety=NONE dang=0.38 cars=1 v4=0.09/0.08 cmd=follow the rac
+speed=  2.7 steer=+0.037(cmd+0.333) a=0.00 b=0.00 slip=0.10 safety=CAR_DANGER dang=0.53 cars=1 v4=0.10/0.09 cmd=follow the rac
+speed=  2.6 steer=+0.004(cmd+0.262) a=0.02 b=0.00 slip=0.19 safety=NONE dang=0.43 cars=1 v4=0.08/0.07 cmd=follow the rac
+speed=  2.6 steer=+0.018(cmd+0.287) a=0.00 b=0.00 slip=0.32 safety=CAR_DANGER dang=0.53 cars=1 v4=0.14/0.11 cmd=follow the rac
+speed=  2.6 steer=+0.030(cmd+0.308) a=0.00 b=0.00 slip=0.37 safety=CAR_DANGER dang=0.51 cars=1 v4=0.14/0.13 cmd=follow the rac
+speed=  2.6 steer=-0.018(cmd-0.267) a=0.00 b=0.00 slip=0.33 safety=CAR_DANGER dang=0.55 cars=1 v4=0.08/0.10 cmd=follow the rac
+speed=  2.6 steer=+0.021(cmd+0.292) a=0.00 b=0.00 slip=0.26 safety=CAR_DANGER dang=0.51 cars=1 v4=0.10/0.08 cmd=follow the rac
+speed=  2.6 steer=+0.013(cmd+0.290) a=0.00 b=0.00 slip=0.20 safety=CAR_DANGER dang=0.51 cars=1 v4=0.11/0.10 cmd=follow the rac
+speed=  2.6 steer=+0.013(cmd+0.275) a=0.00 b=0.00 slip=0.28 safety=CAR_DANGER dang=0.48 cars=1 v4=0.14/0.11 cmd=follow the rac
+speed=  2.6 steer=+0.061(cmd+0.373) a=0.00 b=0.00 slip=0.17 safety=CAR_DANGER dang=0.48 cars=1 v4=0.16/0.14 cmd=follow the rac
+speed=  2.7 steer=+0.061(cmd+0.365) a=0.00 b=0.00 slip=0.17 safety=CAR_DANGER dang=0.48 cars=1 v4=0.36/0.15 cmd=follow the rac
+speed=  2.7 steer=+0.063(cmd+0.381) a=0.00 b=0.00 slip=0.43 safety=CAR_DANGER dang=0.55 cars=2 v4=0.24/0.05 cmd=follow the rac
+speed=  2.7 steer=+0.082(cmd+0.407) a=0.00 b=0.00 slip=0.29 safety=CAR_DANGER dang=0.49 cars=2 v4=0.20/0.03 cmd=follow the rac
+speed=  2.7 steer=+0.111(cmd+0.437) a=0.00 b=0.00 slip=0.05 safety=CAR_DANGER dang=0.47 cars=2 v4=0.21/0.02 cmd=follow the rac
+speed=  2.8 steer=+0.107(cmd+0.426) a=0.00 b=0.00 slip=0.21 safety=CAR_DANGER dang=0.50 cars=2 v4=0.25/0.03 cmd=follow the rac
+speed=  2.8 steer=+0.111(cmd+0.435) a=0.00 b=0.00 slip=0.05 safety=CAR_DANGER dang=0.54 cars=2 v4=0.24/0.02 cmd=follow the rac
+speed=  2.8 steer=+0.054(cmd+0.375) a=0.00 b=0.00 slip=0.18 safety=CAR_DANGER dang=0.52 cars=1 v4=0.39/0.17 cmd=follow the rac
+speed=  2.8 steer=+0.004(cmd+0.314) a=0.00 b=0.00 slip=0.17 safety=CAR_DANGER dang=0.52 cars=1 v4=0.33/0.14 cmd=follow the rac
+speed=  2.8 steer=+0.057(cmd+0.398) a=0.00 b=0.00 slip=0.26 safety=CAR_DANGER dang=0.46 cars=1 v4=0.25/0.05 cmd=follow the rac
+speed=  2.9 steer=+0.018(cmd+0.282) a=0.00 b=0.00 slip=0.31 safety=CAR_DANGER dang=0.48 cars=2 v4=0.35/0.16 cmd=follow the rac
+speed=  3.2 steer=-0.080(cmd-0.394) a=0.52 b=0.00 slip=0.24 safety=NONE dang=0.43 cars=2 v4=0.35/0.19 cmd=follow the rac
+speed=  3.6 steer=-0.001(cmd-0.266) a=0.00 b=0.00 slip=0.38 safety=CAR_DANGER dang=0.50 cars=2 v4=0.35/0.11 cmd=follow the rac
+speed=  3.4 steer=+0.007(cmd+0.263) a=0.00 b=0.10 slip=0.54 safety=CAR_DANGER dang=0.55 cars=2 v4=0.21/0.02 cmd=follow the rac
+speed=  3.3 steer=-0.029(cmd-0.346) a=0.00 b=0.00 slip=0.32 safety=CAR_DANGER dang=0.46 cars=1 v4=0.35/0.17 cmd=follow the rac
+speed=  3.1 steer=-0.042(cmd-0.341) a=0.22 b=0.00 slip=0.13 safety=NONE dang=0.41 cars=1 v4=0.32/0.10 cmd=follow the rac
+speed=  4.7 steer=-0.014(cmd-0.288) a=0.70 b=0.00 slip=0.29 safety=NONE dang=0.42 cars=1 v4=0.27/0.09 cmd=follow the rac
+speed=  7.1 steer=-0.001(cmd+0.295) a=0.00 b=0.00 slip=0.13 safety=CAR_DANGER dang=0.49 cars=1 v4=0.30/0.04 cmd=follow the rac
+speed=  6.0 steer=-0.004(cmd-0.276) a=0.00 b=0.00 slip=0.11 safety=CAR_DANGER dang=0.50 cars=1 v4=0.40/0.21 cmd=follow the rac
+speed=  5.3 steer=-0.031(cmd-0.331) a=0.00 b=0.00 slip=0.18 safety=CAR_DANGER dang=0.54 cars=1 v4=0.41/0.19 cmd=follow the rac
+speed=  4.6 steer=-0.004(cmd-0.273) a=0.00 b=0.00 slip=0.10 safety=CAR_DANGER dang=0.53 cars=1 v4=0.39/0.18 cmd=follow the rac
+speed=  4.2 steer=-0.027(cmd-0.319) a=0.00 b=0.00 slip=0.21 safety=CAR_DANGER dang=0.52 cars=1 v4=0.36/0.17 cmd=follow the rac
+speed=  3.7 steer=-0.021(cmd-0.338) a=0.00 b=0.00 slip=0.17 safety=CAR_DANGER dang=0.51 cars=1 v4=0.36/0.15 cmd=follow the rac
+speed=  3.4 steer=-0.030(cmd-0.303) a=0.00 b=0.00 slip=0.26 safety=CAR_DANGER dang=0.53 cars=1 v4=0.32/0.12 cmd=follow the rac
+speed=  3.1 steer=+0.000(cmd-0.272) a=0.00 b=0.00 slip=0.29 safety=CAR_DANGER dang=0.53 cars=1 v4=0.34/0.12 cmd=follow the rac
+speed=  2.9 steer=-0.025(cmd-0.333) a=0.00 b=0.00 slip=0.38 safety=CAR_DANGER dang=0.55 cars=1 v4=0.38/0.17 cmd=follow the rac
+speed=  2.8 steer=-0.035(cmd-0.319) a=0.00 b=0.00 slip=0.26 safety=CAR_DANGER dang=0.56 cars=1 v4=0.38/0.17 cmd=follow the rac
+speed=  2.7 steer=-0.006(cmd-0.269) a=0.00 b=0.00 slip=0.07 safety=CAR_DANGER dang=0.55 cars=1 v4=0.38/0.21 cmd=follow the rac
+speed=  2.6 steer=+0.000(cmd-0.306) a=0.00 b=0.00 slip=0.23 safety=CAR_DANGER dang=0.53 cars=1 v4=0.35/0.15 cmd=follow the rac
+speed=  2.5 steer=-0.044(cmd-0.342) a=0.00 b=0.00 slip=0.41 safety=CAR_DANGER dang=0.54 cars=1 v4=0.38/0.16 cmd=follow the rac
+speed=  2.5 steer=-0.055(cmd-0.386) a=0.00 b=0.00 slip=0.34 safety=CAR_DANGER dang=0.55 cars=1 v4=0.38/0.23 cmd=follow the rac
+speed=  2.5 steer=+0.013(cmd+0.264) a=0.00 b=0.00 slip=0.35 safety=CAR_DANGER dang=0.54 cars=1 v4=0.39/0.17 cmd=follow the rac
+speed=  2.4 steer=-0.036(cmd-0.340) a=0.00 b=0.00 slip=0.44 safety=CAR_DANGER dang=0.56 cars=1 v4=0.36/0.17 cmd=follow the rac
+speed=  2.4 steer=-0.032(cmd-0.315) a=0.00 b=0.00 slip=0.48 safety=CAR_DANGER dang=0.55 cars=1 v4=0.35/0.13 cmd=follow the rac
+speed=  2.4 steer=+0.027(cmd+0.295) a=0.00 b=0.00 slip=0.50 safety=CAR_DANGER dang=0.53 cars=1 v4=0.40/0.18 cmd=follow the rac
+speed=  2.4 steer=-0.004(cmd-0.299) a=0.00 b=0.00 slip=0.40 safety=CAR_DANGER dang=0.53 cars=1 v4=0.41/0.19 cmd=follow the rac
+speed=  2.4 steer=-0.110(cmd-0.430) a=0.00 b=0.00 slip=0.44 safety=CAR_DANGER dang=0.55 cars=1 v4=0.42/0.19 cmd=follow the rac
+speed=  2.3 steer=-0.069(cmd-0.372) a=0.00 b=0.00 slip=0.57 safety=CAR_DANGER dang=0.53 cars=1 v4=0.38/0.18 cmd=follow the rac
+speed=  2.3 steer=-0.051(cmd-0.371) a=0.00 b=0.00 slip=0.58 safety=CAR_DANGER dang=0.49 cars=1 v4=0.34/0.15 cmd=follow the rac
+speed=  2.3 steer=-0.095(cmd-0.409) a=0.00 b=0.00 slip=0.40 safety=CAR_DANGER dang=0.54 cars=1 v4=0.38/0.15 cmd=follow the rac
+speed=  2.3 steer=-0.060(cmd-0.377) a=0.00 b=0.00 slip=0.56 safety=CAR_DANGER dang=0.56 cars=1 v4=0.38/0.18 cmd=follow the rac
+speed=  2.4 steer=-0.048(cmd-0.378) a=0.00 b=0.00 slip=0.47 safety=CAR_DANGER dang=0.52 cars=1 v4=0.46/0.25 cmd=follow the rac
+speed=  2.2 steer=-0.076(cmd-0.395) a=0.00 b=0.00 slip=0.66 safety=CAR_DANGER dang=0.55 cars=1 v4=0.40/0.20 cmd=follow the rac
+speed=  2.3 steer=-0.048(cmd-0.358) a=0.00 b=0.00 slip=0.74 safety=CAR_DANGER dang=0.53 cars=1 v4=0.14/0.16 cmd=follow the rac
+speed=  2.3 steer=-0.090(cmd-0.427) a=0.00 b=0.00 slip=0.71 safety=CAR_DANGER dang=0.50 cars=1 v4=0.11/0.20 cmd=follow the rac
+speed=  2.4 steer=-0.065(cmd-0.385) a=0.00 b=0.00 slip=0.72 safety=CAR_DANGER dang=0.45 cars=1 v4=0.02/0.08 cmd=follow the rac
+speed=  2.3 steer=-0.116(cmd-0.439) a=0.00 b=0.00 slip=0.46 safety=CAR_DANGER dang=0.51 cars=1 v4=0.01/0.07 cmd=follow the rac
+speed=  2.0 steer=-0.062(cmd-0.387) a=0.00 b=0.00 slip=0.27 safety=CAR_DANGER dang=0.50 cars=1 v4=0.05/0.05 cmd=follow the rac
+speed=  2.0 steer=-0.074(cmd-0.401) a=0.00 b=0.00 slip=0.21 safety=CAR_DANGER dang=0.52 cars=2 v4=0.24/0.12 cmd=follow the rac
+speed=  2.7 steer=-0.101(cmd-0.437) a=0.00 b=0.00 slip=0.30 safety=CAR_DANGER dang=0.55 cars=1 v4=0.05/0.04 cmd=follow the rac
+speed=  2.9 steer=-0.029(cmd-0.347) a=0.00 b=0.00 slip=0.05 safety=CAR_DANGER dang=0.54 cars=1 v4=0.13/0.12 cmd=follow the rac
+speed=  2.7 steer=-0.042(cmd-0.356) a=0.00 b=0.00 slip=0.04 safety=CAR_DANGER dang=0.53 cars=1 v4=0.10/0.08 cmd=follow the rac
+speed=  2.5 steer=-0.011(cmd-0.287) a=0.00 b=0.00 slip=0.06 safety=CAR_DANGER dang=0.45 cars=1 v4=0.15/0.13 cmd=follow the rac
+speed=  2.4 steer=-0.025(cmd-0.273) a=0.09 b=0.00 slip=0.08 safety=NONE dang=0.45 cars=1 v4=0.14/0.14 cmd=follow the rac
+speed=  2.4 steer=-0.055(cmd-0.353) a=0.01 b=0.00 slip=0.11 safety=NONE dang=0.42 cars=1 v4=0.12/0.13 cmd=follow the rac
+speed=  2.3 steer=-0.017(cmd-0.295) a=0.00 b=0.00 slip=0.14 safety=CAR_DANGER dang=0.45 cars=1 v4=0.35/0.14 cmd=follow the rac
+speed=  2.3 steer=-0.002(cmd-0.268) a=0.02 b=0.00 slip=0.29 safety=NONE dang=0.36 cars=1 v4=0.34/0.11 cmd=follow the rac
+speed=  2.3 steer=-0.028(cmd-0.323) a=0.00 b=0.00 slip=0.41 safety=NONE dang=0.00 cars=0 v4=0.28/0.09 cmd=follow the rac
+speed=  2.3 steer=+0.057(cmd+0.371) a=0.00 b=0.00 slip=0.25 safety=NONE dang=0.00 cars=0 v4=0.31/0.11 cmd=follow the rac
+speed=  2.3 steer=+0.015(cmd+0.317) a=0.11 b=0.00 slip=0.18 safety=NONE dang=0.00 cars=0 v4=0.21/0.02 cmd=follow the rac
+speed=  2.3 steer=-0.004(cmd-0.269) a=0.13 b=0.00 slip=0.10 safety=NONE dang=0.38 cars=1 v4=0.21/0.04 cmd=follow the rac
+speed=  2.2 steer=+0.082(cmd+0.403) a=0.15 b=0.00 slip=0.15 safety=NONE dang=0.00 cars=0 v4=0.26/0.07 cmd=follow the rac
+speed=  3.8 steer=+0.055(cmd+0.348) a=0.76 b=0.00 slip=0.29 safety=NONE dang=0.35 cars=1 v4=0.28/0.09 cmd=follow the rac
+speed=  7.7 steer=-0.109(cmd-0.426) a=0.90 b=0.00 slip=0.40 safety=NONE dang=0.26 cars=1 v4=0.27/0.13 cmd=follow the rac
+speed= 12.4 steer=-0.086(cmd-0.562) a=0.51 b=0.00 slip=0.32 safety=CORRECT dang=0.38 cars=1 v4=0.23/0.13 cmd=follow the rac
+speed= 12.8 steer=+0.044(cmd-0.478) a=0.00 b=0.00 slip=0.37 safety=CAR_DANGER dang=0.47 cars=1 v4=0.31/0.16 cmd=follow the rac
+speed= 10.8 steer=-0.033(cmd-0.305) a=0.00 b=0.00 slip=0.29 safety=CAR_DANGER dang=0.53 cars=1 v4=0.27/0.11 cmd=follow the rac
+speed=  9.1 steer=-0.180(cmd-0.491) a=0.67 b=0.00 slip=0.33 safety=NONE dang=0.42 cars=1 v4=0.35/0.15 cmd=follow the rac
+speed= 11.8 steer=-0.342(cmd-0.603) a=0.00 b=0.00 slip=0.45 safety=CAR_DANGER dang=0.46 cars=1 v4=0.29/0.13 cmd=follow the rac
+speed= 10.4 steer=+0.030(cmd+0.281) a=0.00 b=0.00 slip=0.57 safety=CAR_DANGER dang=0.52 cars=1 v4=0.08/0.04 cmd=follow the rac
+speed=  8.5 steer=+0.011(cmd-0.297) a=0.00 b=0.04 slip=0.59 safety=NONE dang=0.26 cars=1 v4=0.04/0.03 cmd=follow the rac
+speed=  6.8 steer=-0.042(cmd-0.286) a=0.00 b=0.11 slip=0.75 safety=NONE dang=0.00 cars=0 v4=0.27/0.01 cmd=follow the rac
+speed=  7.3 steer=-0.220(cmd-0.551) a=0.04 b=0.00 slip=0.78 safety=NONE dang=0.40 cars=1 v4=0.25/0.18 cmd=follow the rac
+speed=  8.9 steer=-0.413(cmd-0.642) a=0.69 b=0.00 slip=0.26 safety=NONE dang=0.00 cars=0 v4=0.56/0.36 cmd=follow the rac
+speed= 10.1 steer=-0.297(cmd-0.611) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.53 cars=1 v4=0.33/0.36 cmd=follow the rac
+speed=  7.3 steer=-0.222(cmd-0.492) a=0.00 b=0.15 slip=0.20 safety=CAR_DANGER dang=0.49 cars=1 v4=0.23/0.04 cmd=follow the rac
+speed=  6.2 steer=+0.422(cmd+0.635) a=0.00 b=0.00 slip=0.77 safety=CAR_DANGER dang=0.58 cars=1 v4=0.54/0.31 cmd=follow the rac
+speed=  4.5 steer=+0.179(cmd+0.506) a=0.00 b=0.06 slip=0.04 safety=CAR_DANGER dang=0.52 cars=1 v4=0.56/0.25 cmd=follow the rac
+speed=  7.1 steer=+0.011(cmd+0.275) a=0.00 b=0.00 slip=0.08 safety=CAR_DANGER dang=0.54 cars=1 v4=0.40/0.12 cmd=follow the rac
+speed=  7.3 steer=-0.009(cmd+0.268) a=0.00 b=0.00 slip=0.46 safety=CAR_DANGER dang=0.49 cars=1 v4=0.32/0.11 cmd=follow the rac
+speed=  5.8 steer=+0.021(cmd+0.276) a=0.05 b=0.00 slip=0.02 safety=NONE dang=0.28 cars=1 v4=0.06/0.03 cmd=follow the rac
+speed=  4.5 steer=-0.048(cmd-0.348) a=0.03 b=0.00 slip=0.03 safety=NONE dang=0.36 cars=2 v4=0.03/0.14 cmd=follow the rac
+speed=  3.7 steer=+0.016(cmd+0.287) a=0.00 b=0.00 slip=0.03 safety=CAR_DANGER dang=0.47 cars=1 v4=0.25/0.05 cmd=follow the rac
+speed=  3.3 steer=+0.014(cmd+0.285) a=0.07 b=0.00 slip=0.03 safety=NONE dang=0.45 cars=1 v4=0.05/0.06 cmd=follow the rac
+speed=  3.0 steer=-0.011(cmd-0.266) a=0.05 b=0.00 slip=0.03 safety=NONE dang=0.36 cars=1 v4=0.04/0.05 cmd=follow the rac
+speed=  2.8 steer=+0.020(cmd+0.297) a=0.05 b=0.00 slip=0.04 safety=NONE dang=0.39 cars=1 v4=0.06/0.06 cmd=follow the rac
+speed=  2.6 steer=-0.016(cmd-0.293) a=0.04 b=0.00 slip=0.05 safety=NONE dang=0.44 cars=2 v4=0.00/0.01 cmd=follow the rac
+speed=  2.5 steer=-0.036(cmd-0.335) a=0.00 b=0.00 slip=0.11 safety=CAR_DANGER dang=0.50 cars=1 v4=0.02/0.04 cmd=follow the rac
+speed=  2.4 steer=-0.002(cmd-0.264) a=0.00 b=0.00 slip=0.11 safety=CAR_DANGER dang=0.47 cars=1 v4=0.01/0.01 cmd=follow the rac
+speed=  2.3 steer=+0.010(cmd+0.273) a=0.00 b=0.00 slip=0.32 safety=CAR_DANGER dang=0.45 cars=1 v4=0.02/0.02 cmd=follow the rac
+speed=  2.2 steer=+0.005(cmd+0.262) a=0.25 b=0.00 slip=0.21 safety=NONE dang=0.43 cars=1 v4=0.03/0.04 cmd=follow the rac
+speed=  2.1 steer=+0.008(cmd+0.269) a=0.00 b=0.00 slip=0.21 safety=CAR_DANGER dang=0.52 cars=1 v4=0.04/0.04 cmd=follow the rac
+speed=  1.9 steer=-0.007(cmd-0.297) a=0.93 b=0.00 slip=0.39 safety=NONE dang=0.39 cars=1 v4=0.02/0.01 cmd=follow the rac
+speed=  6.0 steer=-0.010(cmd-0.282) a=0.00 b=0.00 slip=0.33 safety=CAR_DANGER dang=0.49 cars=1 v4=0.06/0.04 cmd=follow the rac
+speed=  6.2 steer=+0.030(cmd+0.304) a=0.00 b=0.00 slip=0.33 safety=CAR_DANGER dang=0.54 cars=1 v4=0.05/0.06 cmd=follow the rac
+speed=  4.5 steer=-0.041(cmd-0.332) a=0.18 b=0.00 slip=0.29 safety=NONE dang=0.38 cars=1 v4=0.16/0.11 cmd=follow the rac
+speed=  3.7 steer=+0.002(cmd-0.273) a=0.00 b=0.00 slip=0.16 safety=CAR_DANGER dang=0.51 cars=1 v4=0.01/0.01 cmd=follow the rac
+speed=  3.1 steer=+0.002(cmd+0.271) a=0.00 b=0.00 slip=0.12 safety=CAR_DANGER dang=0.50 cars=1 v4=0.02/0.03 cmd=follow the rac
+speed=  3.0 steer=+0.024(cmd+0.307) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.47 cars=1 v4=0.02/0.01 cmd=follow the rac
+speed=  3.1 steer=+0.062(cmd+0.376) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.51 cars=2 v4=0.00/0.02 cmd=follow the rac
+speed=  3.3 steer=+0.040(cmd+0.337) a=0.02 b=0.00 slip=0.03 safety=NONE dang=0.45 cars=2 v4=0.04/0.04 cmd=follow the rac
+speed=  3.3 steer=+0.013(cmd+0.324) a=0.03 b=0.00 slip=0.03 safety=NONE dang=0.32 cars=1 v4=0.07/0.06 cmd=follow the rac
+speed=  3.2 steer=-0.012(cmd-0.283) a=0.05 b=0.00 slip=0.04 safety=NONE dang=0.40 cars=1 v4=0.15/0.12 cmd=follow the rac
+speed=  3.2 steer=+0.006(cmd+0.000) a=0.06 b=0.00 slip=0.06 safety=NONE dang=0.26 cars=1 v4=0.14/0.13 cmd=follow the rac
+speed=  3.0 steer=+0.015(cmd+0.298) a=0.04 b=0.00 slip=0.05 safety=NONE dang=0.00 cars=0 v4=0.16/0.15 cmd=follow the rac
+speed=  3.0 steer=+0.008(cmd+0.272) a=0.00 b=0.00 slip=0.06 safety=CAR_DANGER dang=0.46 cars=1 v4=0.19/0.16 cmd=follow the rac
+speed=  2.8 steer=-0.018(cmd-0.271) a=0.00 b=0.00 slip=0.21 safety=CAR_DANGER dang=0.46 cars=1 v4=0.20/0.18 cmd=follow the rac
+speed=  2.7 steer=-0.028(cmd-0.331) a=0.17 b=0.00 slip=0.21 safety=NONE dang=0.34 cars=1 v4=0.21/0.20 cmd=follow the rac
+speed=  3.2 steer=-0.029(cmd-0.316) a=0.40 b=0.00 slip=0.13 safety=NONE dang=0.43 cars=1 v4=0.20/0.18 cmd=follow the rac
+speed=  3.9 steer=-0.004(cmd+0.263) a=0.49 b=0.00 slip=0.16 safety=NONE dang=0.44 cars=1 v4=0.16/0.15 cmd=follow the rac
+speed=  5.7 steer=-0.067(cmd-0.372) a=0.00 b=0.00 slip=0.40 safety=CAR_DANGER dang=0.45 cars=1 v4=0.20/0.18 cmd=follow the rac
+speed=  5.0 steer=+0.019(cmd+0.291) a=0.00 b=0.00 slip=0.09 safety=CAR_DANGER dang=0.51 cars=1 v4=0.21/0.19 cmd=follow the rac
+speed=  4.1 steer=+0.038(cmd+0.330) a=0.00 b=0.00 slip=0.06 safety=CAR_DANGER dang=0.46 cars=1 v4=0.35/0.13 cmd=follow the rac
+speed=  3.5 steer=-0.005(cmd-0.269) a=0.11 b=0.00 slip=0.09 safety=NONE dang=0.40 cars=1 v4=0.39/0.18 cmd=follow the rac
+speed=  3.1 steer=+0.004(cmd-0.269) a=0.08 b=0.00 slip=0.07 safety=NONE dang=0.29 cars=1 v4=0.37/0.19 cmd=follow the rac
+speed=  2.8 steer=-0.044(cmd-0.345) a=0.07 b=0.00 slip=0.06 safety=NONE dang=0.27 cars=1 v4=0.38/0.21 cmd=follow the rac
+speed=  2.7 steer=-0.020(cmd-0.288) a=0.04 b=0.00 slip=0.04 safety=NONE dang=0.35 cars=1 v4=0.35/0.16 cmd=follow the rac
+speed=  2.6 steer=-0.045(cmd-0.345) a=0.08 b=0.00 slip=0.07 safety=NONE dang=0.41 cars=1 v4=0.42/0.20 cmd=follow the rac
+speed=  2.5 steer=-0.041(cmd-0.355) a=0.06 b=0.00 slip=0.04 safety=NONE dang=0.39 cars=1 v4=0.40/0.18 cmd=follow the rac
+speed=  2.5 steer=-0.015(cmd-0.283) a=0.06 b=0.00 slip=0.03 safety=NONE dang=0.44 cars=1 v4=0.34/0.14 cmd=follow the rac
+speed=  2.5 steer=+0.020(cmd+0.294) a=0.08 b=0.00 slip=0.03 safety=NONE dang=0.43 cars=1 v4=0.30/0.14 cmd=follow the rac
+speed=  2.4 steer=-0.010(cmd-0.275) a=0.08 b=0.00 slip=0.03 safety=NONE dang=0.43 cars=1 v4=0.32/0.14 cmd=follow the rac
+speed=  2.4 steer=-0.006(cmd-0.269) a=0.08 b=0.00 slip=0.03 safety=NONE dang=0.44 cars=1 v4=0.34/0.13 cmd=follow the rac
+speed=  2.4 steer=-0.026(cmd-0.311) a=0.06 b=0.00 slip=0.03 safety=NONE dang=0.44 cars=1 v4=0.32/0.12 cmd=follow the rac
+speed=  2.4 steer=+0.005(cmd-0.268) a=0.07 b=0.00 slip=0.03 safety=NONE dang=0.38 cars=1 v4=0.28/0.09 cmd=follow the rac
+speed=  2.2 steer=+0.030(cmd+0.306) a=0.08 b=0.00 slip=0.03 safety=NONE dang=0.38 cars=1 v4=0.26/0.08 cmd=follow the rac
+speed=  2.3 steer=+0.020(cmd+0.290) a=0.09 b=0.00 slip=0.03 safety=NONE dang=0.38 cars=1 v4=0.24/0.08 cmd=follow the rac
+speed=  2.3 steer=+0.046(cmd+0.346) a=0.07 b=0.00 slip=0.03 safety=NONE dang=0.43 cars=1 v4=0.21/0.02 cmd=follow the rac
+speed=  2.3 steer=+0.017(cmd+0.294) a=0.00 b=0.00 slip=0.04 safety=CAR_DANGER dang=0.45 cars=1 v4=0.24/0.07 cmd=follow the rac
+speed=  2.4 steer=+0.037(cmd+0.324) a=0.12 b=0.00 slip=0.05 safety=NONE dang=0.42 cars=1 v4=0.22/0.09 cmd=follow the rac
+speed=  2.4 steer=+0.042(cmd+0.341) a=0.00 b=0.00 slip=0.08 safety=CAR_DANGER dang=0.47 cars=1 v4=0.20/0.01 cmd=follow the rac
+speed=  2.4 steer=+0.007(cmd+0.267) a=0.17 b=0.00 slip=0.06 safety=NONE dang=0.32 cars=1 v4=0.21/0.04 cmd=follow the rac
+speed=  4.0 steer=-0.048(cmd-0.360) a=0.86 b=0.00 slip=0.34 safety=NONE dang=0.39 cars=1 v4=0.22/0.01 cmd=follow the rac
+speed=  8.3 steer=+0.150(cmd+0.453) a=0.95 b=0.00 slip=0.41 safety=CORRECT dang=0.41 cars=1 v4=0.25/0.05 cmd=follow the rac
+speed= 12.1 steer=+0.291(cmd+0.593) a=0.38 b=0.00 slip=0.09 safety=NONE dang=0.38 cars=1 v4=0.45/0.19 cmd=follow the rac
+speed= 11.7 steer=+0.035(cmd+0.312) a=0.00 b=0.00 slip=0.09 safety=CAR_DANGER dang=0.50 cars=1 v4=0.29/0.03 cmd=follow the rac
+speed= 11.7 steer=+0.079(cmd+0.304) a=0.16 b=0.00 slip=0.10 safety=NONE dang=0.38 cars=1 v4=0.28/0.07 cmd=follow the rac
+speed= 10.7 steer=+0.042(cmd+0.308) a=0.00 b=0.00 slip=0.22 safety=CAR_DANGER dang=0.46 cars=1 v4=0.30/0.03 cmd=follow the rac
+speed=  9.3 steer=-0.017(cmd-0.325) a=0.08 b=0.00 slip=0.04 safety=NONE dang=0.00 cars=0 v4=0.03/0.04 cmd=follow the rac
+speed=  8.5 steer=-0.187(cmd-0.508) a=0.01 b=0.00 slip=0.17 safety=NONE dang=0.44 cars=1 v4=0.11/0.15 cmd=follow the rac
+speed=  7.7 steer=+0.019(cmd+0.268) a=0.00 b=0.00 slip=0.53 safety=CAR_DANGER dang=0.47 cars=2 v4=0.18/0.20 cmd=follow the rac
+speed=  7.1 steer=-0.056(cmd-0.334) a=0.07 b=0.00 slip=0.02 safety=NONE dang=0.42 cars=1 v4=0.26/0.09 cmd=follow the rac
+speed=  6.5 steer=-0.148(cmd-0.484) a=0.28 b=0.00 slip=0.78 safety=NONE dang=0.00 cars=0 v4=0.24/0.13 cmd=follow the rac
+speed=  5.9 steer=+0.224(cmd+0.530) a=0.19 b=0.00 slip=0.40 safety=NONE dang=0.00 cars=0 v4=0.38/0.10 cmd=follow the rac
+speed=  5.3 steer=+0.012(cmd+0.274) a=0.00 b=0.00 slip=0.24 safety=CAR_DANGER dang=0.55 cars=1 v4=0.34/0.04 cmd=follow the rac
+speed=  4.3 steer=+0.005(cmd+0.293) a=0.00 b=0.00 slip=0.05 safety=CAR_DANGER dang=0.48 cars=1 v4=0.50/0.27 cmd=follow the rac
+speed=  3.5 steer=+0.037(cmd+0.338) a=0.00 b=0.00 slip=0.15 safety=CAR_DANGER dang=0.59 cars=1 v4=0.51/0.27 cmd=follow the rac
+speed=  2.9 steer=+0.087(cmd+0.408) a=0.00 b=0.00 slip=0.03 safety=CAR_DANGER dang=0.54 cars=2 v4=0.41/0.21 cmd=follow the rac
+speed=  1.9 steer=-0.005(cmd-0.296) a=0.48 b=0.00 slip=0.29 safety=NONE dang=0.59 cars=2 v4=0.36/0.14 cmd=follow the rac
+speed=  2.6 steer=-0.058(cmd-0.341) a=0.20 b=0.00 slip=0.07 safety=NONE dang=0.44 cars=3 v4=0.02/0.02 cmd=follow the rac
+speed=  0.1 steer=+0.041(cmd+0.342) a=0.20 b=0.00 slip=0.35 safety=NONE dang=0.25 cars=2 v4=0.09/0.08 cmd=follow the rac
+speed=  0.0 steer=+0.090(cmd+0.402) a=0.00 b=0.00 slip=0.29 safety=CORRECT dang=0.19 cars=1 v4=0.12/0.12 cmd=follow the rac
+speed=  0.0 steer=+0.073(cmd+0.392) a=0.11 b=0.00 slip=0.42 safety=NONE dang=0.27 cars=2 v4=0.13/0.10 cmd=follow the rac
+speed=  0.1 steer=+0.077(cmd+0.385) a=0.95 b=0.00 slip=0.39 safety=CORRECT dang=0.12 cars=1 v4=0.18/0.12 cmd=follow the rac
+speed=  6.0 steer=+0.045(cmd+0.364) a=0.00 b=0.00 slip=0.16 safety=CAR_DANGER dang=0.53 cars=2 v4=0.20/0.18 cmd=follow the rac
+speed=  6.8 steer=+0.018(cmd+0.316) a=0.00 b=0.00 slip=0.42 safety=CAR_DANGER dang=0.49 cars=2 v4=0.35/0.10 cmd=follow the rac
+speed=  5.9 steer=-0.042(cmd-0.336) a=0.04 b=0.00 slip=0.60 safety=NONE dang=0.38 cars=2 v4=0.22/0.02 cmd=follow the rac
+speed=  5.4 steer=-0.081(cmd-0.375) a=0.00 b=0.01 slip=0.92 safety=CAR_DANGER dang=0.47 cars=1 v4=0.25/0.04 cmd=follow the rac
+speed=  5.0 steer=-0.009(cmd+0.272) a=0.00 b=0.00 slip=0.69 safety=CAR_DANGER dang=0.50 cars=1 v4=0.23/0.05 cmd=follow the rac
+speed=  4.5 steer=+0.029(cmd+0.320) a=0.00 b=0.12 slip=0.58 safety=CAR_DANGER dang=0.50 cars=1 v4=0.21/0.06 cmd=follow the rac
+speed=  3.9 steer=+0.012(cmd+0.284) a=0.00 b=0.06 slip=0.46 safety=NONE dang=0.34 cars=1 v4=0.24/0.06 cmd=follow the rac
+speed=  3.4 steer=-0.018(cmd-0.288) a=0.00 b=0.00 slip=0.53 safety=CAR_DANGER dang=0.53 cars=1 v4=0.32/0.11 cmd=follow the rac
+speed=  3.0 steer=-0.363(cmd-0.591) a=0.55 b=0.00 slip=0.84 safety=CORRECT dang=0.43 cars=1 v4=0.21/0.04 cmd=follow the rac
+speed=  2.5 steer=-0.125(cmd-0.446) a=0.00 b=0.00 slip=0.82 safety=CAR_DANGER dang=0.50 cars=1 v4=0.21/0.07 cmd=follow the rac
+speed=  3.7 steer=-0.021(cmd-0.310) a=0.31 b=0.00 slip=0.80 safety=NONE dang=0.26 cars=1 v4=0.39/0.22 cmd=follow the rac
+speed=  5.0 steer=+0.022(cmd+0.301) a=0.00 b=0.00 slip=0.65 safety=CAR_DANGER dang=0.51 cars=1 v4=0.29/0.16 cmd=follow the rac
+speed=  5.5 steer=+0.075(cmd+0.378) a=0.00 b=0.00 slip=0.34 safety=CAR_DANGER dang=0.55 cars=1 v4=0.43/0.21 cmd=follow the rac
+speed=  5.6 steer=-0.086(cmd-0.405) a=0.51 b=0.00 slip=0.33 safety=NONE dang=0.37 cars=1 v4=0.50/0.27 cmd=follow the rac
+speed=  7.1 steer=-0.106(cmd-0.431) a=0.00 b=0.00 slip=0.27 safety=CAR_DANGER dang=0.48 cars=1 v4=0.44/0.23 cmd=follow the rac
+speed=  6.2 steer=-0.060(cmd-0.382) a=0.00 b=0.00 slip=0.22 safety=CAR_DANGER dang=0.45 cars=1 v4=0.50/0.27 cmd=follow the rac
+speed=  6.7 steer=-0.042(cmd-0.355) a=0.00 b=0.00 slip=0.16 safety=CAR_DANGER dang=0.54 cars=1 v4=0.45/0.21 cmd=follow the rac
+speed=  6.0 steer=-0.164(cmd-0.498) a=0.22 b=0.00 slip=0.07 safety=NONE dang=0.43 cars=1 v4=0.50/0.27 cmd=follow the rac
+speed=  7.8 steer=-0.044(cmd-0.399) a=0.00 b=0.00 slip=0.06 safety=CAR_DANGER dang=0.48 cars=1 v4=0.41/0.19 cmd=follow the rac
+speed=  6.4 steer=-0.055(cmd-0.385) a=0.00 b=0.00 slip=0.34 safety=CAR_DANGER dang=0.47 cars=2 v4=0.40/0.24 cmd=follow the rac
+speed=  5.3 steer=-0.021(cmd-0.340) a=0.00 b=0.00 slip=0.34 safety=CAR_DANGER dang=0.47 cars=1 v4=0.34/0.20 cmd=follow the rac
+speed=  4.6 steer=-0.100(cmd-0.427) a=0.32 b=0.00 slip=0.13 safety=NONE dang=0.29 cars=1 v4=0.44/0.24 cmd=follow the rac
+speed=  5.0 steer=-0.043(cmd-0.354) a=0.33 b=0.00 slip=0.08 safety=NONE dang=0.31 cars=1 v4=0.34/0.19 cmd=follow the rac
+speed=  4.9 steer=+0.029(cmd+0.316) a=0.12 b=0.00 slip=0.21 safety=NONE dang=0.43 cars=1 v4=0.32/0.13 cmd=follow the rac
+speed=  4.1 steer=+0.002(cmd-0.262) a=0.00 b=0.00 slip=0.24 safety=CAR_DANGER dang=0.49 cars=2 v4=0.28/0.13 cmd=follow the rac
+speed=  3.6 steer=-0.031(cmd-0.315) a=0.00 b=0.09 slip=0.23 safety=NONE dang=0.42 cars=1 v4=0.35/0.15 cmd=follow the rac
+speed=  3.2 steer=-0.016(cmd-0.291) a=0.06 b=0.00 slip=0.05 safety=NONE dang=0.43 cars=1 v4=0.33/0.14 cmd=follow the rac
+speed=  2.9 steer=-0.025(cmd-0.315) a=0.00 b=0.00 slip=0.05 safety=CAR_DANGER dang=0.46 cars=2 v4=0.34/0.14 cmd=follow the rac
+speed=  2.7 steer=-0.019(cmd-0.298) a=0.07 b=0.00 slip=0.04 safety=NONE dang=0.42 cars=2 v4=0.31/0.11 cmd=follow the rac
+speed=  2.6 steer=-0.020(cmd-0.305) a=0.06 b=0.00 slip=0.03 safety=NONE dang=0.38 cars=1 v4=0.30/0.12 cmd=follow the rac
+speed=  2.5 steer=-0.019(cmd-0.294) a=0.07 b=0.00 slip=0.05 safety=NONE dang=0.40 cars=1 v4=0.23/0.04 cmd=follow the rac
+speed=  2.4 steer=-0.033(cmd-0.331) a=0.07 b=0.00 slip=0.03 safety=NONE dang=0.27 cars=1 v4=0.23/0.06 cmd=follow the rac
+speed=  2.4 steer=-0.032(cmd-0.328) a=0.09 b=0.00 slip=0.03 safety=NONE dang=0.44 cars=2 v4=0.23/0.05 cmd=follow the rac
+speed=  2.3 steer=-0.041(cmd-0.341) a=0.05 b=0.00 slip=0.03 safety=NONE dang=0.30 cars=1 v4=0.22/0.03 cmd=follow the rac
+speed=  2.3 steer=-0.048(cmd-0.347) a=0.05 b=0.00 slip=0.03 safety=NONE dang=0.43 cars=2 v4=0.20/0.02 cmd=follow the rac
+speed=  2.3 steer=-0.060(cmd-0.377) a=0.03 b=0.00 slip=0.02 safety=NONE dang=0.43 cars=2 v4=0.22/0.02 cmd=follow the rac
+speed=  2.3 steer=-0.055(cmd-0.377) a=0.03 b=0.00 slip=0.02 safety=NONE dang=0.28 cars=1 v4=0.23/0.03 cmd=follow the rac
+speed=  2.3 steer=-0.040(cmd-0.348) a=0.05 b=0.00 slip=0.03 safety=NONE dang=0.40 cars=1 v4=0.22/0.03 cmd=follow the rac
+speed=  2.3 steer=-0.048(cmd-0.349) a=0.04 b=0.00 slip=0.12 safety=NONE dang=0.31 cars=1 v4=0.22/0.04 cmd=follow the rac
+speed=  2.3 steer=-0.049(cmd-0.340) a=0.00 b=0.00 slip=0.03 safety=CAR_DANGER dang=0.49 cars=1 v4=0.21/0.03 cmd=follow the rac
+speed=  2.4 steer=-0.054(cmd-0.347) a=0.07 b=0.00 slip=0.17 safety=NONE dang=0.43 cars=2 v4=0.21/0.04 cmd=follow the rac
+speed=  2.4 steer=-0.034(cmd-0.334) a=0.00 b=0.00 slip=0.21 safety=CAR_DANGER dang=0.50 cars=1 v4=0.23/0.03 cmd=follow the rac
+speed=  2.4 steer=+0.004(cmd+0.262) a=0.00 b=0.00 slip=0.30 safety=CAR_DANGER dang=0.53 cars=1 v4=0.03/0.04 cmd=follow the rac
+speed=  2.4 steer=-0.041(cmd-0.338) a=0.00 b=0.00 slip=0.30 safety=CAR_DANGER dang=0.51 cars=2 v4=0.22/0.05 cmd=follow the rac
+speed=  2.4 steer=+0.049(cmd+0.339) a=0.14 b=0.00 slip=0.17 safety=NONE dang=0.43 cars=2 v4=0.04/0.07 cmd=follow the rac
+speed=  2.4 steer=+0.031(cmd+0.332) a=0.00 b=0.00 slip=0.28 safety=CAR_DANGER dang=0.53 cars=2 v4=0.23/0.02 cmd=follow the rac
+speed=  2.4 steer=+0.017(cmd+0.287) a=0.11 b=0.00 slip=0.13 safety=NONE dang=0.43 cars=1 v4=0.21/0.04 cmd=follow the rac
+speed=  3.9 steer=-0.009(cmd-0.277) a=0.91 b=0.00 slip=0.36 safety=NONE dang=0.42 cars=1 v4=0.21/0.06 cmd=follow the rac
+speed=  5.3 steer=+0.003(cmd+0.265) a=0.09 b=0.00 slip=0.03 safety=NONE dang=0.35 cars=1 v4=0.28/0.08 cmd=follow the rac
+speed=  3.9 steer=-0.019(cmd-0.295) a=0.21 b=0.00 slip=0.03 safety=NONE dang=0.40 cars=2 v4=0.34/0.14 cmd=follow the rac
+speed=  3.3 steer=-0.151(cmd-0.469) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.53 cars=1 v4=0.40/0.18 cmd=follow the rac
+speed=  2.9 steer=-0.073(cmd-0.423) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.54 cars=2 v4=0.36/0.17 cmd=follow the rac
+speed=  2.7 steer=+0.116(cmd+0.438) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.55 cars=2 v4=0.27/0.07 cmd=follow the rac
+speed=  2.6 steer=-0.156(cmd-0.407) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.53 cars=1 v4=0.38/0.10 cmd=follow the rac
+speed=  2.5 steer=-0.005(cmd+0.274) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.49 cars=2 v4=0.37/0.15 cmd=follow the rac
+speed=  2.4 steer=+0.040(cmd+0.351) a=0.00 b=0.00 slip=0.03 safety=CAR_DANGER dang=0.54 cars=1 v4=0.34/0.12 cmd=follow the rac
+speed=  2.3 steer=-0.074(cmd-0.474) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.54 cars=1 v4=0.39/0.19 cmd=follow the rac
+speed=  2.2 steer=-0.151(cmd-0.447) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.54 cars=2 v4=0.39/0.21 cmd=follow the rac
+speed=  2.1 steer=-0.047(cmd-0.398) a=0.20 b=0.00 slip=0.02 safety=NONE dang=0.45 cars=1 v4=0.44/0.30 cmd=follow the rac
+speed=  2.7 steer=-0.234(cmd-0.563) a=0.33 b=0.00 slip=0.05 safety=NONE dang=0.37 cars=1 v4=0.58/0.31 cmd=follow the rac
+speed=  5.6 steer=-0.029(cmd-0.437) a=0.00 b=0.00 slip=0.46 safety=CAR_DANGER dang=0.50 cars=2 v4=0.32/0.19 cmd=follow the rac
+speed=  4.9 steer=-0.024(cmd-0.354) a=0.10 b=0.00 slip=0.16 safety=NONE dang=0.32 cars=1 v4=0.32/0.22 cmd=follow the rac
+speed=  4.6 steer=-0.167(cmd-0.493) a=0.20 b=0.00 slip=0.31 safety=NONE dang=0.00 cars=0 v4=0.43/0.23 cmd=follow the rac
+speed=  4.6 steer=-0.118(cmd-0.438) a=0.15 b=0.00 slip=0.51 safety=NONE dang=0.34 cars=1 v4=0.51/0.28 cmd=follow the rac
+speed=  4.3 steer=-0.015(cmd-0.325) a=0.17 b=0.00 slip=0.39 safety=NONE dang=0.35 cars=1 v4=0.28/0.07 cmd=follow the rac
+speed=  3.8 steer=+0.019(cmd+0.272) a=0.00 b=0.00 slip=0.51 safety=CAR_DANGER dang=0.50 cars=1 v4=0.42/0.23 cmd=follow the rac
+speed=  3.4 steer=+0.026(cmd+0.307) a=0.14 b=0.00 slip=0.28 safety=NONE dang=0.00 cars=0 v4=0.43/0.21 cmd=follow the rac
+speed=  3.1 steer=+0.012(cmd+0.285) a=0.06 b=0.00 slip=0.54 safety=NONE dang=0.00 cars=0 v4=0.56/0.30 cmd=follow the rac
+speed=  3.0 steer=-0.187(cmd-0.468) a=0.54 b=0.00 slip=0.66 safety=CORRECT dang=0.00 cars=0 v4=0.47/0.21 cmd=follow the rac
+speed=  7.2 steer=-0.221(cmd-0.562) a=0.92 b=0.00 slip=0.64 safety=NONE dang=0.26 cars=1 v4=0.30/0.21 cmd=follow the rac
+speed= 10.6 steer=+0.031(cmd+0.291) a=0.96 b=0.00 slip=0.43 safety=NONE dang=0.00 cars=0 v4=0.07/0.02 cmd=follow the rac
+speed= 11.9 steer=-0.078(cmd-0.363) a=0.39 b=0.00 slip=0.11 safety=NONE dang=0.00 cars=0 v4=0.16/0.04 cmd=follow the rac
+speed= 11.3 steer=-0.037(cmd-0.333) a=0.53 b=0.00 slip=0.20 safety=NONE dang=0.00 cars=0 v4=0.25/0.09 cmd=follow the rac
+speed= 14.0 steer=-0.257(cmd-0.467) a=0.96 b=0.00 slip=0.58 safety=CORRECT dang=0.25 cars=1 v4=0.26/0.04 cmd=follow the rac
+speed= 16.1 steer=-0.171(cmd-0.478) a=0.00 b=0.00 slip=0.48 safety=CAR_DANGER dang=0.48 cars=1 v4=0.24/0.03 cmd=follow the rac
+speed= 17.1 steer=+0.060(cmd+0.397) a=0.15 b=0.00 slip=0.70 safety=NONE dang=0.42 cars=1 v4=0.22/0.02 cmd=follow the rac
+speed= 12.5 steer=-0.388(cmd+0.337) a=0.29 b=0.00 slip=0.57 safety=CORRECT dang=0.00 cars=0 v4=0.12/0.06 cmd=follow the rac
+speed= 11.2 steer=-0.312(cmd-0.584) a=0.48 b=0.00 slip=0.79 safety=NONE dang=0.41 cars=1 v4=0.32/0.22 cmd=follow the rac
+speed=  8.6 steer=-0.337(cmd-0.603) a=0.73 b=0.00 slip=0.30 safety=NONE dang=0.00 cars=0 v4=0.43/0.23 cmd=follow the rac
+speed= 12.5 steer=+0.025(cmd-0.332) a=0.00 b=0.00 slip=0.41 safety=CAR_DANGER dang=0.47 cars=1 v4=0.02/0.13 cmd=follow the rac
+speed= 14.6 steer=-0.154(cmd-0.505) a=0.34 b=0.00 slip=0.17 safety=NONE dang=0.36 cars=1 v4=0.07/0.21 cmd=follow the rac
+speed= 14.7 steer=+0.014(cmd+0.280) a=0.49 b=0.00 slip=0.39 safety=NONE dang=0.43 cars=1 v4=0.02/0.05 cmd=follow the rac
+speed= 16.8 steer=-0.084(cmd-0.320) a=0.00 b=0.00 slip=0.32 safety=CAR_DANGER dang=0.53 cars=2 v4=0.08/0.07 cmd=follow the rac
+speed= 15.4 steer=-0.017(cmd-0.336) a=0.12 b=0.00 slip=0.08 safety=NONE dang=0.41 cars=1 v4=0.34/0.17 cmd=follow the rac
+speed= 12.7 steer=-0.033(cmd-0.328) a=0.04 b=0.00 slip=0.41 safety=NONE dang=0.00 cars=0 v4=0.26/0.09 cmd=follow the rac
+speed=  8.6 steer=-0.242(cmd-0.560) a=0.03 b=0.00 slip=0.97 safety=NONE dang=0.00 cars=0 v4=0.35/0.20 cmd=follow the rac
+speed=  6.8 steer=-0.165(cmd-0.469) a=0.00 b=0.01 slip=1.03 safety=CORRECT dang=0.00 cars=0 v4=0.45/0.16 cmd=follow the rac
+speed=  4.2 steer=-0.170(cmd-0.488) a=0.00 b=0.06 slip=0.72 safety=NONE dang=0.43 cars=1 v4=0.40/0.24 cmd=follow the rac
+speed=  3.3 steer=-0.015(cmd-0.284) a=0.00 b=0.00 slip=0.56 safety=CAR_DANGER dang=0.57 cars=1 v4=0.43/0.33 cmd=follow the rac
+speed=  3.5 steer=-0.063(cmd-0.352) a=0.00 b=0.00 slip=0.16 safety=CAR_DANGER dang=0.54 cars=1 v4=0.44/0.20 cmd=follow the rac
+speed=  8.6 steer=+0.051(cmd+0.304) a=0.00 b=0.00 slip=0.13 safety=CAR_DANGER dang=0.54 cars=1 v4=0.30/0.11 cmd=follow the rac
+speed= 10.1 steer=+0.003(cmd-0.299) a=0.34 b=0.00 slip=0.09 safety=NONE dang=0.39 cars=1 v4=0.02/0.07 cmd=follow the rac
+speed= 12.2 steer=+0.025(cmd+0.285) a=0.00 b=0.00 slip=0.07 safety=CAR_DANGER dang=0.48 cars=1 v4=0.28/0.07 cmd=follow the rac
+speed= 11.1 steer=+0.089(cmd+0.434) a=0.00 b=0.00 slip=0.04 safety=CAR_DANGER dang=0.51 cars=1 v4=0.08/0.08 cmd=follow the rac
+speed= 10.0 steer=+0.089(cmd+0.389) a=0.00 b=0.00 slip=0.02 safety=CAR_DANGER dang=0.46 cars=1 v4=0.02/0.06 cmd=follow the rac
+speed=  7.3 steer=+0.066(cmd+0.383) a=0.12 b=0.00 slip=0.04 safety=NONE dang=0.36 cars=1 v4=0.24/0.03 cmd=follow the rac
+speed= 10.3 steer=+0.018(cmd+0.272) a=0.00 b=0.00 slip=0.09 safety=CAR_DANGER dang=0.47 cars=1 v4=0.04/0.08 cmd=follow the rac
+speed= 19.9 steer=+0.006(cmd+0.269) a=0.30 b=0.00 slip=0.03 safety=NONE dang=0.39 cars=1 v4=0.23/0.05 cmd=follow the rac
+speed= 23.0 steer=-0.015(cmd-0.265) a=0.00 b=0.00 slip=0.03 safety=CAR_DANGER dang=0.53 cars=1 v4=0.27/0.05 cmd=follow the rac
+speed= 29.4 steer=+0.272(cmd+0.337) a=0.00 b=0.33 slip=0.01 safety=CAR_DANGER dang=0.49 cars=1 v4=0.48/0.26 cmd=follow the rac
+speed= 24.9 steer=+0.889(cmd+0.383) a=0.00 b=0.77 slip=0.08 safety=CAR_DANGER dang=0.59 cars=1 v4=0.50/0.28 cmd=follow the rac
+speed= 13.6 steer=+0.339(cmd+0.564) a=0.00 b=0.77 slip=0.41 safety=SLOW_DOWN dang=0.33 cars=1 v4=0.35/0.19 cmd=follow the rac
+speed=  5.6 steer=-0.058(cmd-0.369) a=0.00 b=0.00 slip=0.07 safety=CAR_DANGER dang=0.45 cars=1 v4=0.07/0.06 cmd=follow the rac
+speed=  3.6 steer=+0.060(cmd+0.369) a=0.00 b=0.00 slip=0.30 safety=CAR_DANGER dang=0.56 cars=1 v4=0.23/0.18 cmd=follow the rac
+speed=  2.9 steer=+0.037(cmd+0.335) a=0.00 b=0.00 slip=0.37 safety=CAR_DANGER dang=0.54 cars=1 v4=0.12/0.15 cmd=follow the rac
+speed=  2.3 steer=-0.008(cmd+0.000) a=0.00 b=0.00 slip=0.13 safety=CAR_DANGER dang=0.46 cars=1 v4=0.28/0.07 cmd=follow the rac
+speed=  2.3 steer=-0.026(cmd-0.294) a=0.00 b=0.00 slip=0.05 safety=CAR_DANGER dang=0.55 cars=1 v4=0.26/0.07 cmd=follow the rac
+speed=  2.4 steer=+0.002(cmd+0.282) a=0.00 b=0.00 slip=0.34 safety=CAR_DANGER dang=0.51 cars=1 v4=0.33/0.15 cmd=follow the rac
+speed=  2.4 steer=+0.021(cmd+0.296) a=0.00 b=0.00 slip=0.06 safety=CAR_DANGER dang=0.46 cars=1 v4=0.26/0.06 cmd=follow the rac
+speed=  2.5 steer=+0.011(cmd+0.292) a=0.11 b=0.00 slip=0.12 safety=NONE dang=0.42 cars=1 v4=0.21/0.02 cmd=follow the rac
+speed=  2.5 steer=+0.034(cmd+0.310) a=0.02 b=0.00 slip=0.22 safety=NONE dang=0.28 cars=1 v4=0.20/0.02 cmd=follow the rac
+speed=  2.5 steer=+0.021(cmd+0.319) a=0.00 b=0.00 slip=0.04 safety=CAR_DANGER dang=0.53 cars=1 v4=0.23/0.03 cmd=follow the rac
+speed=  2.5 steer=+0.026(cmd+0.336) a=0.00 b=0.00 slip=0.03 safety=CAR_DANGER dang=0.51 cars=1 v4=0.30/0.09 cmd=follow the rac
+speed=  2.5 steer=-0.015(cmd-0.307) a=0.00 b=0.00 slip=0.10 safety=CAR_DANGER dang=0.56 cars=2 v4=0.36/0.19 cmd=follow the rac
+speed=  2.5 steer=-0.068(cmd-0.396) a=0.00 b=0.00 slip=0.11 safety=CAR_DANGER dang=0.57 cars=2 v4=0.37/0.16 cmd=follow the rac
+speed=  2.5 steer=+0.006(cmd-0.311) a=0.00 b=0.00 slip=0.12 safety=CAR_DANGER dang=0.49 cars=2 v4=0.32/0.15 cmd=follow the rac
+speed=  2.4 steer=+0.051(cmd+0.360) a=0.15 b=0.00 slip=0.26 safety=NONE dang=0.34 cars=1 v4=0.25/0.04 cmd=follow the rac
+speed=  3.3 steer=+0.016(cmd+0.299) a=0.00 b=0.00 slip=0.26 safety=CAR_DANGER dang=0.47 cars=2 v4=0.36/0.15 cmd=follow the rac
+speed=  2.6 steer=-0.051(cmd-0.380) a=0.00 b=0.00 slip=0.08 safety=CAR_DANGER dang=0.52 cars=1 v4=0.43/0.26 cmd=follow the rac
+speed=  2.4 steer=-0.050(cmd-0.336) a=0.00 b=0.00 slip=0.07 safety=CAR_DANGER dang=0.55 cars=2 v4=0.39/0.17 cmd=follow the rac
+speed=  2.4 steer=-0.020(cmd-0.322) a=0.00 b=0.00 slip=0.09 safety=CAR_DANGER dang=0.55 cars=2 v4=0.49/0.27 cmd=follow the rac
+speed=  2.3 steer=-0.044(cmd-0.380) a=0.00 b=0.00 slip=0.37 safety=CAR_DANGER dang=0.58 cars=2 v4=0.54/0.31 cmd=follow the rac
+speed=  2.3 steer=-0.041(cmd-0.343) a=0.00 b=0.00 slip=0.49 safety=CAR_DANGER dang=0.56 cars=2 v4=0.58/0.37 cmd=follow the rac
+speed=  2.1 steer=-0.077(cmd-0.395) a=0.00 b=0.00 slip=0.41 safety=CAR_DANGER dang=0.57 cars=2 v4=0.61/0.37 cmd=follow the rac
+speed=  1.9 steer=-0.080(cmd-0.397) a=0.21 b=0.00 slip=0.13 safety=NONE dang=0.52 cars=2 v4=0.63/0.40 cmd=follow the rac
+speed=  4.0 steer=-0.022(cmd-0.379) a=0.00 b=0.00 slip=0.24 safety=CAR_DANGER dang=0.53 cars=3 v4=0.51/0.38 cmd=follow the rac
+speed=  2.7 steer=-0.034(cmd-0.312) a=0.00 b=0.00 slip=0.24 safety=CAR_DANGER dang=0.49 cars=4 v4=0.48/0.25 cmd=follow the rac
+speed=  1.8 steer=-0.044(cmd-0.305) a=0.17 b=0.00 slip=0.39 safety=NONE dang=0.50 cars=1 v4=0.47/0.24 cmd=follow the rac
+speed=  1.1 steer=-0.083(cmd-0.397) a=0.56 b=0.00 slip=0.23 safety=NONE dang=0.53 cars=2 v4=0.48/0.28 cmd=follow the rac
+speed=  3.3 steer=-0.042(cmd-0.336) a=0.00 b=0.00 slip=0.19 safety=CAR_DANGER dang=0.54 cars=1 v4=0.44/0.22 cmd=follow the rac
+speed=  2.2 steer=-0.061(cmd-0.341) a=0.00 b=0.00 slip=0.26 safety=CAR_DANGER dang=0.52 cars=1 v4=0.52/0.25 cmd=follow the rac
+speed=  1.9 steer=-0.060(cmd-0.370) a=0.03 b=0.00 slip=0.27 safety=NONE dang=0.53 cars=1 v4=0.53/0.31 cmd=follow the rac
+speed=  1.6 steer=-0.056(cmd-0.361) a=0.00 b=0.00 slip=0.29 safety=NONE dang=0.45 cars=1 v4=0.25/0.24 cmd=follow the rac
+speed=  0.1 steer=+0.010(cmd-0.266) a=0.04 b=0.00 slip=0.08 safety=NONE dang=0.55 cars=1 v4=0.39/0.22 cmd=follow the rac
+speed=  0.0 steer=-0.048(cmd-0.367) a=0.06 b=0.00 slip=0.09 safety=NONE dang=0.53 cars=1 v4=0.17/0.20 cmd=follow the rac
+speed=  0.0 steer=-0.027(cmd-0.309) a=0.11 b=0.00 slip=0.07 safety=NONE dang=0.57 cars=1 v4=0.20/0.20 cmd=follow the rac
+speed=  0.0 steer=-0.033(cmd-0.324) a=0.12 b=0.00 slip=0.08 safety=NONE dang=0.57 cars=1 v4=0.41/0.21 cmd=follow the rac
+speed=  0.0 steer=-0.002(cmd-0.264) a=0.12 b=0.00 slip=0.07 safety=NONE dang=0.57 cars=1 v4=0.38/0.18 cmd=follow the rac
+speed=  0.0 steer=+0.019(cmd+0.292) a=0.10 b=0.00 slip=0.06 safety=NONE dang=0.57 cars=1 v4=0.18/0.18 cmd=follow the rac
+speed=  0.0 steer=-0.018(cmd-0.296) a=0.13 b=0.00 slip=0.07 safety=NONE dang=0.57 cars=1 v4=0.20/0.21 cmd=follow the rac
+speed=  0.0 steer=+0.003(cmd+0.271) a=0.13 b=0.00 slip=0.08 safety=NONE dang=0.57 cars=1 v4=0.19/0.17 cmd=follow the rac
+speed=  0.0 steer=-0.013(cmd+0.000) a=0.08 b=0.00 slip=0.04 safety=NONE dang=0.57 cars=1 v4=0.24/0.23 cmd=follow the rac
+speed=  0.0 steer=+0.040(cmd+0.324) a=0.04 b=0.00 slip=0.03 safety=NONE dang=0.56 cars=2 v4=0.37/0.18 cmd=follow the rac
+speed=  0.0 steer=+0.043(cmd+0.346) a=0.08 b=0.00 slip=0.06 safety=NONE dang=0.56 cars=2 v4=0.16/0.14 cmd=follow the rac
+
+>>> AI 接管: 关闭
+[观察] speed=  0.0 steer=+0.033(cmd+0.328) a=0.15 b=0.00 slip=0.06 safety=NONE dang=0.56 cars=1 v4=0.17/0.17 cmd=follow the rac
+
+>>> AI 接管: 开启
+speed=  0.0 steer=+0.026(cmd+0.320) a=0.07 b=0.00 slip=0.04 safety=NONE dang=0.56 cars=1 v4=0.14/0.15 cmd=follow the rac
+speed=  0.0 steer=+0.011(cmd+0.297) a=0.12 b=0.00 slip=0.06 safety=NONE dang=0.56 cars=1 v4=0.18/0.14 cmd=follow the rac
+speed=  0.0 steer=-0.000(cmd+0.264) a=0.06 b=0.00 slip=0.04 safety=NONE dang=0.56 cars=1 v4=0.20/0.19 cmd=follow the rac
+speed=  0.0 steer=+0.033(cmd+0.306) a=0.19 b=0.00 slip=0.07 safety=NONE dang=0.56 cars=1 v4=0.15/0.17 cmd=follow the rac
+speed=  0.2 steer=+0.034(cmd+0.314) a=0.45 b=0.00 slip=0.16 safety=NONE dang=0.47 cars=1 v4=0.15/0.20 cmd=follow the rac
+speed=  2.7 steer=-0.060(cmd-0.362) a=0.00 b=0.00 slip=0.20 safety=CAR_DANGER dang=0.50 cars=3 v4=0.09/0.15 cmd=follow the rac
+speed=  2.3 steer=-0.104(cmd-0.399) a=0.03 b=0.00 slip=0.07 safety=NONE dang=0.42 cars=2 v4=0.20/0.17 cmd=follow the rac
+speed=  2.2 steer=+0.022(cmd+0.296) a=0.06 b=0.00 slip=0.08 safety=NONE dang=0.27 cars=2 v4=0.08/0.12 cmd=follow the rac
+speed=  2.2 steer=+0.017(cmd+0.282) a=0.02 b=0.00 slip=0.16 safety=NONE dang=0.00 cars=0 v4=0.09/0.11 cmd=follow the rac
+speed=  2.1 steer=+0.039(cmd+0.332) a=0.05 b=0.00 slip=0.04 safety=NONE dang=0.25 cars=1 v4=0.09/0.10 cmd=follow the rac
+speed=  2.4 steer=-0.026(cmd-0.299) a=0.31 b=0.00 slip=0.18 safety=NONE dang=0.00 cars=0 v4=0.32/0.12 cmd=follow the rac
+speed=  3.0 steer=+0.051(cmd+0.338) a=0.09 b=0.00 slip=0.14 safety=NONE dang=0.27 cars=1 v4=0.25/0.09 cmd=follow the rac
+speed=  2.4 steer=-0.052(cmd-0.305) a=0.04 b=0.00 slip=0.03 safety=NONE dang=0.00 cars=0 v4=0.32/0.15 cmd=follow the rac
+speed=  2.3 steer=+0.071(cmd+0.382) a=0.09 b=0.00 slip=0.05 safety=NONE dang=0.44 cars=1 v4=0.37/0.16 cmd=follow the rac
+speed=  2.3 steer=-0.204(cmd-0.410) a=0.11 b=0.00 slip=0.21 safety=CORRECT dang=0.00 cars=0 v4=0.32/0.30 cmd=follow the rac
+speed=  4.8 steer=-0.239(cmd-0.504) a=0.00 b=0.00 slip=0.50 safety=CAR_DANGER dang=0.45 cars=1 v4=0.31/0.21 cmd=follow the rac
+speed=  3.9 steer=-0.005(cmd+0.266) a=0.06 b=0.00 slip=0.06 safety=NONE dang=0.00 cars=0 v4=0.21/0.02 cmd=follow the rac
+speed=  3.0 steer=+0.013(cmd-0.279) a=0.02 b=0.00 slip=0.23 safety=NONE dang=0.43 cars=1 v4=0.25/0.05 cmd=follow the rac
+speed=  2.7 steer=-0.017(cmd-0.269) a=0.00 b=0.00 slip=0.13 safety=CAR_DANGER dang=0.54 cars=1 v4=0.28/0.07 cmd=follow the rac
+speed=  2.6 steer=-0.177(cmd-0.507) a=0.00 b=0.00 slip=0.10 safety=CAR_DANGER dang=0.55 cars=1 v4=0.24/0.06 cmd=follow the rac
+speed=  2.6 steer=+0.056(cmd+0.357) a=0.00 b=0.00 slip=0.25 safety=CAR_DANGER dang=0.52 cars=1 v4=0.35/0.13 cmd=follow the rac
+speed=  2.6 steer=-0.021(cmd-0.293) a=0.00 b=0.00 slip=0.22 safety=CAR_DANGER dang=0.45 cars=1 v4=0.26/0.06 cmd=follow the rac
+speed=  2.6 steer=+0.057(cmd+0.340) a=0.00 b=0.00 slip=0.23 safety=CAR_DANGER dang=0.50 cars=1 v4=0.28/0.06 cmd=follow the rac
+speed=  2.5 steer=+0.027(cmd+0.315) a=0.02 b=0.00 slip=0.14 safety=NONE dang=0.42 cars=1 v4=0.32/0.11 cmd=follow the rac
+speed=  2.4 steer=+0.062(cmd+0.388) a=0.00 b=0.00 slip=0.09 safety=CAR_DANGER dang=0.50 cars=1 v4=0.36/0.21 cmd=follow the rac
+speed=  2.4 steer=+0.070(cmd+0.382) a=0.00 b=0.00 slip=0.06 safety=CAR_DANGER dang=0.50 cars=1 v4=0.42/0.14 cmd=follow the rac
+speed=  2.3 steer=+0.022(cmd+0.316) a=0.05 b=0.00 slip=0.13 safety=NONE dang=0.44 cars=1 v4=0.38/0.16 cmd=follow the rac
+speed=  2.0 steer=+0.027(cmd+0.327) a=0.02 b=0.00 slip=0.25 safety=NONE dang=0.40 cars=1 v4=0.34/0.11 cmd=follow the rac
+speed=  1.3 steer=+0.006(cmd+0.265) a=0.10 b=0.00 slip=0.25 safety=NONE dang=0.42 cars=1 v4=0.27/0.06 cmd=follow the rac
+speed=  0.0 steer=+0.024(cmd+0.305) a=0.18 b=0.00 slip=0.30 safety=NONE dang=0.26 cars=1 v4=0.33/0.12 cmd=follow the rac
+speed=  7.1 steer=-0.029(cmd-0.310) a=0.00 b=0.00 slip=0.06 safety=CAR_DANGER dang=0.53 cars=1 v4=0.37/0.13 cmd=follow the rac
+speed=  3.9 steer=-0.066(cmd-0.376) a=0.00 b=0.00 slip=0.21 safety=CAR_DANGER dang=0.46 cars=1 v4=0.01/0.10 cmd=follow the rac
+speed=  2.9 steer=+0.057(cmd+0.389) a=0.79 b=0.00 slip=0.31 safety=CORRECT dang=0.00 cars=0 v4=0.04/0.06 cmd=follow the rac
+speed= 10.9 steer=-0.099(cmd-0.315) a=0.00 b=0.00 slip=0.28 safety=CAR_DANGER dang=0.47 cars=2 v4=0.28/0.03 cmd=follow the rac
+speed= 10.3 steer=-0.065(cmd-0.423) a=0.89 b=0.00 slip=0.35 safety=NONE dang=0.00 cars=0 v4=0.27/0.12 cmd=follow the rac
+speed= 11.9 steer=+0.210(cmd+0.471) a=0.29 b=0.00 slip=0.06 safety=NONE dang=0.39 cars=1 v4=0.40/0.18 cmd=follow the rac
+speed= 11.8 steer=-0.185(cmd-0.474) a=0.82 b=0.00 slip=0.43 safety=NONE dang=0.00 cars=0 v4=0.02/0.05 cmd=follow the rac
+speed= 14.9 steer=+0.293(cmd+0.525) a=0.00 b=0.20 slip=0.39 safety=CAR_DANGER dang=0.47 cars=2 v4=0.35/0.07 cmd=follow the rac
+speed= 10.3 steer=+0.247(cmd+0.590) a=0.47 b=0.00 slip=0.33 safety=CORRECT dang=0.00 cars=0 v4=0.29/0.17 cmd=follow the rac
+speed= 13.8 steer=-0.081(cmd-0.447) a=0.60 b=0.00 slip=0.15 safety=NONE dang=0.34 cars=2 v4=0.08/0.18 cmd=follow the rac
+speed= 15.4 steer=+0.202(cmd+0.492) a=0.42 b=0.00 slip=0.08 safety=CORRECT dang=0.00 cars=0 v4=0.35/0.11 cmd=follow the rac
+speed= 13.6 steer=+0.010(cmd+0.270) a=0.18 b=0.00 slip=0.03 safety=NONE dang=0.30 cars=2 v4=0.25/0.05 cmd=follow the rac
+speed=  9.2 steer=-0.062(cmd-0.344) a=0.14 b=0.00 slip=0.04 safety=NONE dang=0.32 cars=2 v4=0.23/0.04 cmd=follow the rac
+speed=  7.3 steer=+0.061(cmd+0.371) a=0.04 b=0.00 slip=0.03 safety=NONE dang=0.34 cars=2 v4=0.34/0.10 cmd=follow the rac
+speed=  5.4 steer=-0.022(cmd-0.293) a=0.00 b=0.01 slip=0.02 safety=NONE dang=0.27 cars=2 v4=0.26/0.08 cmd=follow the rac
+speed=  3.7 steer=+0.025(cmd+0.307) a=0.00 b=0.00 slip=0.02 safety=NONE dang=0.26 cars=1 v4=0.24/0.04 cmd=follow the rac
+speed=  2.3 steer=+0.031(cmd+0.282) a=0.00 b=0.00 slip=0.03 safety=CAR_DANGER dang=0.56 cars=1 v4=0.30/0.16 cmd=follow the rac
+speed=  0.8 steer=+0.037(cmd+0.334) a=0.08 b=0.00 slip=0.05 safety=NONE dang=0.47 cars=2 v4=0.20/0.01 cmd=follow the rac
+speed=  3.5 steer=+0.040(cmd+0.345) a=0.00 b=0.00 slip=0.35 safety=CAR_DANGER dang=0.47 cars=2 v4=0.24/0.03 cmd=follow the rac
+speed=  3.6 steer=+0.084(cmd+0.380) a=0.11 b=0.00 slip=0.37 safety=NONE dang=0.35 cars=2 v4=0.40/0.01 cmd=follow the rac
+speed=  3.5 steer=+0.114(cmd+0.446) a=0.02 b=0.00 slip=0.30 safety=NONE dang=0.41 cars=2 v4=0.33/0.13 cmd=follow the rac
+speed=  0.2 steer=+0.240(cmd+0.565) a=0.06 b=0.00 slip=0.08 safety=NONE dang=0.00 cars=0 v4=0.38/0.17 cmd=follow the rac
+speed=  0.0 steer=+0.224(cmd+0.556) a=0.02 b=0.00 slip=0.09 safety=NONE dang=0.24 cars=1 v4=0.37/0.14 cmd=follow the rac
+speed=  0.0 steer=+0.291(cmd+0.601) a=0.02 b=0.00 slip=0.12 safety=NONE dang=0.27 cars=1 v4=0.48/0.27 cmd=follow the rac
+speed=  0.0 steer=+0.258(cmd+0.578) a=0.02 b=0.00 slip=0.08 safety=NONE dang=0.00 cars=0 v4=0.36/0.21 cmd=follow the rac
+speed=  0.0 steer=+0.221(cmd+0.555) a=0.00 b=0.00 slip=0.05 safety=NONE dang=0.00 cars=0 v4=0.42/0.21 cmd=follow the rac
+speed=  0.0 steer=+0.234(cmd+0.569) a=0.00 b=0.00 slip=0.22 safety=NONE dang=0.00 cars=0 v4=0.34/0.16 cmd=follow the rac
+speed=  0.0 steer=+0.176(cmd+0.513) a=0.00 b=0.00 slip=0.16 safety=NONE dang=0.00 cars=0 v4=0.30/0.16 cmd=follow the rac
+speed=  0.0 steer=+0.040(cmd+0.348) a=0.00 b=0.00 slip=0.27 safety=NONE dang=0.00 cars=0 v4=0.22/0.12 cmd=follow the rac
+speed=  0.0 steer=+0.169(cmd+0.495) a=0.00 b=0.00 slip=0.17 safety=NONE dang=0.00 cars=0 v4=0.30/0.12 cmd=follow the rac
+speed=  0.0 steer=+0.198(cmd+0.541) a=0.00 b=0.00 slip=0.25 safety=NONE dang=0.00 cars=0 v4=0.31/0.14 cmd=follow the rac
+speed=  0.0 steer=+0.192(cmd+0.534) a=0.00 b=0.00 slip=0.11 safety=NONE dang=0.00 cars=0 v4=0.47/0.23 cmd=follow the rac
+speed=  0.0 steer=+0.211(cmd+0.545) a=0.04 b=0.00 slip=0.06 safety=NONE dang=0.00 cars=0 v4=0.43/0.22 cmd=follow the rac
+[等待] 帧缓存=240 遥测=0s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+[等待] 帧缓存=240 遥测=3s前 race_on=0 enabled=True
+  [提示] 已收到遥测但 IsRaceOn=0: 请在比赛/自由驾驶中(暂停/菜单不会动作)
+捕获结束

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>五方法融合可行性评估 · Codex智驾 VisionAI</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --panel2: #1c2333;
+    --border: #30363d; --border-bold: #3d4757;
+    --text: #e6edf3; --dim: #8b949e;
+    --green: #3fb950; --yellow: #d29922; --orange: #f0883e; --red: #f85149;
+    --blue: #58a6ff; --purple: #bc8cff; --cyan: #39c5cf;
+    --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: "Segoe UI", "Microsoft YaHei", sans-serif; line-height: 1.75; padding: 40px 20px; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 28px; font-weight: 800; letter-spacing: .5px; padding-bottom: 14px; border-bottom: 3px solid var(--border-bold); margin-bottom: 6px; }
+  h1 .accent { color: var(--cyan); }
+  .meta { color: var(--dim); font-family: var(--mono); font-size: 13px; margin-bottom: 32px; }
+  h2 { font-size: 21px; font-weight: 700; margin: 44px 0 16px; padding-left: 14px; border-left: 5px solid var(--cyan); }
+  h3 { font-size: 16px; font-weight: 700; margin: 24px 0 10px; color: var(--blue); }
+  p { margin-bottom: 12px; }
+  .panel { background: var(--panel); border: 2px solid var(--border); border-radius: 10px; padding: 20px 24px; margin-bottom: 20px; }
+  .panel.hl { border-color: var(--cyan); }
+  .panel.warn { border-color: var(--red); }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0 20px; font-size: 14px; }
+  th { background: var(--panel2); color: var(--cyan); text-align: left; padding: 10px 12px; border: 1px solid var(--border-bold); font-weight: 700; white-space: nowrap; }
+  td { padding: 10px 12px; border: 1px solid var(--border); vertical-align: top; }
+  tr:nth-child(even) td { background: rgba(255,255,255,.02); }
+  code { font-family: var(--mono); font-size: 13px; background: var(--panel2); padding: 2px 7px; border-radius: 5px; color: var(--purple); }
+  .tag { display: inline-block; font-family: var(--mono); font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 20px; margin-right: 6px; white-space: nowrap; }
+  .t-go    { background: rgba(63,185,80,.15); color: var(--green); border: 1.5px solid var(--green); }
+  .t-cond  { background: rgba(210,153,34,.15); color: var(--yellow); border: 1.5px solid var(--yellow); }
+  .t-no    { background: rgba(248,81,73,.15); color: var(--red); border: 1.5px solid var(--red); }
+  .verdict { font-family: var(--mono); font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+  .v-go { color: var(--green); } .v-cond { color: var(--yellow); } .v-no { color: var(--red); }
+  ul, ol { padding-left: 24px; margin-bottom: 12px; }
+  li { margin-bottom: 6px; }
+  .metric { font-family: var(--mono); color: var(--green); }
+  .kicker { color: var(--dim); font-size: 14px; }
+  .num { font-family: var(--mono); color: var(--orange); font-weight: 700; }
+  .flow { font-family: var(--mono); font-size: 13px; background: var(--panel2); border: 2px solid var(--border-bold); border-radius: 8px; padding: 14px 18px; overflow-x: auto; white-space: pre; color: var(--text); margin: 14px 0; }
+  .flow .c { color: var(--dim); } .flow .g { color: var(--green); } .flow .y { color: var(--yellow); } .flow .b { color: var(--blue); } .flow .r { color: var(--red); }
+  .final-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(230px,1fr)); gap: 14px; margin: 16px 0; }
+  .card { background: var(--panel); border: 2px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+  .card .big { font-size: 17px; font-weight: 800; margin-bottom: 6px; }
+  .c-green { border-color: var(--green); } .c-yellow { border-color: var(--yellow); }
+  .c-red { border-color: var(--red); } .c-blue { border-color: var(--blue); } .c-purple { border-color: var(--purple); }
+  footer { margin-top: 50px; padding-top: 18px; border-top: 2px solid var(--border); color: var(--dim); font-family: var(--mono); font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>五方法融合可行性评估<span class="accent">_</span></h1>
+<div class="meta">评估对象：DriveLANE Net / LDIP / PixOOD / YOLOPX / BEVFormer → 现有 Forza Horizon VisionAI 项目（DrivingNetV4）</div>
+
+<h2>0. 现有系统基线（评估锚点）</h2>
+<div class="panel">
+  <p>任何"融合"评估都必须先回答：<b>新方法要解决的问题，现有系统是不是已经有了解法？</b>当前基线：</p>
+  <ul>
+    <li><b>模型</b>：DrivingNetV4 = ResNet-18 + CBAM + VLA(FiLM 指令调制)，Frame Stack = 3，输入 <code>320×180</code></li>
+    <li><b>多任务头</b>：steer / throttle / 未来 line(0.5s,1.0s) / waypoint×9 弧距点 / wpspeed / slip / ctrl 头，另有 trajectory head、world model、mono 正则</li>
+    <li><b>数据</b>：约 <span class="num">14 万帧</span> 配对数据（游戏画面 + 遥测，60FPS），部分 Anna AI 会话</li>
+    <li><b>硬件</b>：RTX 4060 笔记本（8GB VRAM），需实时控车，单帧推理预算约 <span class="num">20–33ms</span></li>
+    <li><b>已有资产</b>：双系统安全管线（System1 快速 + System2 规则）、<code>yolov8n.pt</code>（已下载未接入）、采集工具含 <code>require_race_on</code> 兜底</li>
+  </ul>
+  <p class="kicker">关键洞察：项目是<b>单目、模拟器、封闭场景、遥测丰富</b>的模仿学习系统。五方法大多诞生于真实道路/多相机/大规模标注场景——匹配度差异极大。</p>
+</div>
+
+<h2>1. 五方法逐项评估</h2>
+
+<h3>① PixOOD —— 像素级开集分布外检测（CVPR 2024）</h3>
+<div class="panel hl">
+  <div class="verdict v-go">结论：✅ 强烈推荐 —— 性价比最高，P0 优先级</div>
+  <table>
+    <tr><th style="width:120px">维度</th><th>评估</th></tr>
+    <tr><td>核心原理</td><td>复用预训练网络的中间特征，对每个像素维护类内统计量（可在线更新），用特征距离输出像素级 OOD 分数。<b>免训练、免标注、即插即用</b></td></tr>
+    <tr><td>匹配度</td><td><b>极高</b>。模仿学习最大的软肋就是"没见过的场景会沉默地翻车"：回放菜单、过场动画、极端天气、Mod 车辆都是分布外输入。PixOOD 正好补上这个洞，且与现有双系统安全架构完美契合——它就是 System 2 缺的那个"异常传感器"</td></tr>
+    <tr><td>计算开销</td><td>复用 DrivingNet backbone 特征，额外约 <span class="num">1–3ms</span>/帧</td></tr>
+    <tr><td>工程改造量</td><td><span class="num">2–4 天</span>：推理侧 hook 出特征图 + 统计模块 + 阈值联动安全层；采集工具侧可顺带做误帧过滤（回放/菜单帧不写入 index.csv）</td></tr>
+    <tr><td>主要风险</td><td>FH 天气特效（雨滴、水花、镜头光晕）可能造成像素级误报——需要按场景标定阈值，建议 OOD 比例 + 分数双阈值</td></tr>
+  </table>
+</div>
+
+<h3>② LDIP —— 目标检测 + 单目深度估计融合</h3>
+<div class="panel hl">
+  <div class="verdict v-go">结论：✅ 推荐 —— 补上"他车距离"这块最大感知空白，P1 优先级</div>
+  <table>
+    <tr><th style="width:120px">维度</th><th>评估</th></tr>
+    <tr><td>核心原理</td><td>检测器（YOLO 系）出 2D 框 + 单目深度估计出稠密深度图 → 框内深度聚合把目标提升到带距离的 3D 感知</td></tr>
+    <tr><td>匹配度</td><td><b>高</b>。当前系统遥测只有自车状态，<b>对前车距离零感知</b>——超车、避让全靠模仿学习"凭感觉"。LDIP 两件套各得其所：<br>① <b>深度头</b>挂进 DrivingNetV4 共享 backbone 作辅助任务——与现有 mono 正则天然协同，辅助梯度还能提升 backbone 表征；<br>② <b>他车检测+测距</b>输出 <code>nearest_threat_dist</code> 接入安全管线作硬规则闸门（距离 &lt; 阈值 → 限制油门/强制刹车），把"碰撞"从概率问题变成规则问题</td></tr>
+    <tr><td>计算开销</td><td>YOLOv8n@320×180 约 <span class="num">3–6ms</span>；深度头 &lt;3ms。合计在预算内</td></tr>
+    <tr><td>工程改造量</td><td><span class="num">1–2 周</span>。最重的活是标注：模拟器没有现成检测框/深度真值。检测框可半自动标注（颜色分割+跟踪+人工修正）；深度真值不可直接获得，可用自监督（Monodepth2 式视差一致性）或遥测几何弱监督起步</td></tr>
+    <tr><td>主要风险</td><td>自动标注噪声传导进训练；FH4 他车外观多变导致漏检；若换 FH6 需重新标定</td></tr>
+  </table>
+</div>
+
+<h3>③ DriveLANE Net —— 轻量车道线/可行驶区域分割</h3>
+<div class="panel">
+  <div class="verdict v-cond">结论：⚠️ 有条件推荐 —— 取"可行驶区域"，不取"车道线"，P2 按需</div>
+  <table>
+    <tr><th style="width:120px">维度</th><th>评估</th></tr>
+    <tr><td>核心原理</td><td>轻量 backbone（MobileNetV3 级）+ 多尺度特征聚合 + 注意力，同时分割车道线与可行驶区域；论文变体实测 <span class="num">0.3M 参数、RTX 4060 上 100+ FPS</span>（与你硬件同款）</td></tr>
+    <tr><td>匹配度</td><td><b>中</b>。注意范式错位：现有 line 头是"回归未来行车线"，不是像素级分割——两者不冲突但也不互相替代。且赛车场景里"车道线"意义有限（racing line ≠ 公路车道），真正有价值的是<b>可行驶区域分割</b>：越野、路肩、草地误入场景下给安全层提供几何依据</td></tr>
+    <tr><td>计算开销</td><td>极轻，<span class="num">&lt;2ms</span></td></tr>
+    <tr><td>工程改造量</td><td><span class="num">3–5 天</span>。像素级标签可用游戏画面颜色/几何规则自动生成，成本可控</td></tr>
+    <tr><td>主要风险</td><td>与 PixOOD + LDIP 方案功能部分重叠；若 P0/P1 已落地，边际收益变小</td></tr>
+  </table>
+</div>
+
+<h3>④ YOLOPX / YOLOP 系全景驾驶感知（检测+可行驶区域+车道线三合一）</h3>
+<div class="panel">
+  <div class="verdict v-cond">结论：⚠️ 不建议在线部署 —— 只值得当离线标注器用</div>
+  <table>
+    <tr><th style="width:120px">维度</th><th>评估</th></tr>
+    <tr><td>核心原理</td><td>ELAN backbone + 三个任务头（检测 / 可驾驶区域分割 / 车道线分割），一次前向完成全景驾驶感知；YOLOP 系衍生（YOLOPv2、Q-YOLOP 量化版等）</td></tr>
+    <tr><td>匹配度</td><td><b>中低</b>。功能与 DriveLaneNet、LDIP 检测部分<b>三重重叠</b>。走完 P0+P1 路线后，再挂第二个在线模型只会增加推理管线维护成本，收益递减</td></tr>
+    <tr><td>合理用法</td><td>① <b>离线数据富化</b>：用 BDD100K 预训练权重给 FH4 帧自动打粗标签（可行驶区域/他车框），人工修正后喂给 LDIP 训练——省标注时间；<br>② 作为对照基线，评估自研检测分支的上限</td></tr>
+    <tr><td>计算开销</td><td>在线跑约 <span class="num">5–8ms</span>，能跑但没必要</td></tr>
+  </table>
+</div>
+
+<h3>⑤ BEVFormer —— 多相机时空 Transformer BEV 表征</h3>
+<div class="panel warn">
+  <div class="verdict v-no">结论：❌ 不推荐 —— 三重架构错配，用大炮打蚊子且炮弹买不起</div>
+  <table>
+    <tr><th style="width:120px">维度</th><th>评估</th></tr>
+    <tr><td>核心原理</td><td>Spatiotemporal Transformer：BEV query + deformable attention，把多相机前视特征投影到鸟瞰空间，做 3D 检测/分割</td></tr>
+    <tr><td>匹配度</td><td><b>低</b>，三重错配：<br>① <b>多相机假设</b>（nuScenes 6 环视）vs 你单前视——其核心价值（跨相机融合）你根本用不上；<br>② <b>需要 3D 框真值</b>训练，你的遥测只有自车位姿，没有他车 3D 标注；<br>③ <b>训练成本</b>标准配置是 8×A100 量级，4060 8GB 训不动；推理 15–40ms 会挤爆实时控车预算</td></tr>
+    <tr><td>唯一可借鉴点</td><td>"显式几何查询"思想。且模拟器有个隐藏优势：遥测有精确自车位姿，理论上可合成 BEV 伪真值——但 DrivingNet 的 waypoint 头<b>已经在自车坐标系编码了同样的几何信息</b>。BEV 解决的是你没有的问题</td></tr>
+  </table>
+</div>
+
+<h2>2. 推荐融合架构</h2>
+<div class="flow">
+<span class="c">                    ┌─────────────────────────────────────────────┐</span>
+<span class="c">                    │              安全管线 System 2 (规则层)                │</span>
+<span class="c">                    │  硬闸门①: nearest_threat_dist &lt; 阈值 → 限速/刹车   </span><span class="g">← P1 LDIP</span>
+<span class="c">                    │  硬闸门②: OOD_ratio &gt; 阈值 → 接管/报警/停止采集      </span><span class="g">← P0 PixOOD</span>
+<span class="c">                    └──────────────────┬──────────────────────────┘</span>
+<span class="c">                                       │</span>
+<span class="b">  游戏画面 320×180 ──► DrivingNetV4 主干 (ResNet18+CBAM+VLA)</span>
+<span class="c">        │                      │            │            │</span>
+<span class="c">        │                      ▼            ▼            ▼</span>
+<span class="c">        │              steer/throttle   line/waypoint  slip/ctrl</span>
+<span class="c">        │                      │</span>
+<span class="g">        ├──► 深度辅助头 (共享特征, 与 mono 正则协同)          </span><span class="g">← P1 LDIP</span>
+<span class="g">        ├──► PixOOD 特征统计层 (免训练, hook 中层特征)        </span><span class="g">← P0 PixOOD</span>
+<span class="y">        └──► [可选] 可行驶区域分割辅助头                      </span><span class="y">← P2 DriveLaneNet</span>
+
+<span class="y">  离线: YOLOP 系预训练权重 → 自动标注 → 人工修正 → 喂 P1 训练       </span><span class="y">← YOLOPX(离线)</span>
+<span class="r">  BEVFormer ──► 不接入 (架构错配, 训练/推理成本超出项目量级)        </span><span class="r">← 不做</span>
+</div>
+
+<h2>3. 分阶段落地路线</h2>
+<table>
+  <tr><th>阶段</th><th>内容</th><th>工程量</th><th>验收标准</th></tr>
+  <tr><td><b>P0</b></td><td>PixOOD 安全监视层：hook run_v4 模型中层特征 → 像素 OOD 分数 → 联动安全接管 + 采集工具误帧过滤</td><td>2–4 天</td><td>回放/菜单帧检出率 ≥<span class="metric">95%</span>，正常驾驶误报 &lt;<span class="metric">2%</span></td></tr>
+  <tr><td><b>P1a</b></td><td>深度辅助头挂 DrivingNetV4，与 mono 正则协同训练（热启动现有权重）</td><td>3–5 天</td><td>相对深度 AbsRel &lt;<span class="metric">0.15</span>；主任务验证集 line/steer MAE 下降 <span class="metric">3–8%</span></td></tr>
+  <tr><td><b>P1b</b></td><td>激活 <code>yolov8n.pt</code>：他车检测 + 深度测距 → <code>nearest_threat_dist</code> 入安全管线硬闸门</td><td>1 周</td><td>封闭车型集 mAP@0.5 &gt;<span class="metric">0.85</span>，50m 内测距误差 &lt;<span class="metric">5%</span></td></tr>
+  <tr><td><b>P2</b></td><td>DriveLaneNet 式可行驶区域分割：自动生成像素标签，作辅助监督或独立监控</td><td>3–5 天</td><td>路肩/越野场景 mIoU &gt;<span class="metric">0.80</span></td></tr>
+  <tr><td><b>离线</b></td><td>YOLOP 系权重做自动标注管线（只离线，不上车）</td><td>2 天</td><td>标注人工修正量 &lt;<span class="metric">30%</span></td></tr>
+</table>
+
+<h2>4. 预期效果汇总</h2>
+<div class="final-grid">
+  <div class="card c-green"><div class="big">安全性 ↑</div>碰撞从"模仿学习的概率问题"变成"规则闸门的确定性问题"：他车距离硬限制 + OOD 接管，预计超车场景碰撞率显著下降</div>
+  <div class="card c-blue"><div class="big">主任务精度 ↑</div>深度/分割辅助任务的表征提升，预计 line/steer 验证集 MAE 降 <span class="num">3–8%</span></div>
+  <div class="card c-purple"><div class="big">数据质量 ↑</div>采集工具内置 OOD 过滤，回放/菜单/过场误帧不再污染 index.csv</div>
+  <div class="card c-yellow"><div class="big">实时预算</div>全部叠加后单帧约 <span class="num">10–15ms</span>（4060），留足控车余量</div>
+  <div class="card c-red"><div class="big">风险清单</div>① 天气特效 OOD 误报（需双阈值标定）② 自动标注噪声传导 ③ FH4→FH6 迁移需重训 ④ 双管线维护复杂度（靠"离线标注器"定位规避）</div>
+</div>
+
+<footer>Codex智驾 · 五方法融合可行性评估 · 2026-10-11 · 基于现有 DrivingNetV4 基线实测架构分析</footer>
+</div>
+</body>
+</html>

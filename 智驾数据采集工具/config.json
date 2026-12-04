@@ -1,0 +1,20 @@
+{
+  "output_dir": "data/dataset",
+  "project_dir": "",
+  "telemetry_ip": "0.0.0.0",
+  "telemetry_port": 5606,
+  "require_race_on": true,
+  "min_speed": 0.0,
+  "window_title": "",
+  "save_images": true,
+  "image_width": 320,
+  "image_height": 180,
+  "jpeg_quality": 90,
+  "target_fps": 60,
+  "capture_queue_size": 32,
+  "image_queue_size": 256,
+  "session_prefix": "manual_lap",
+  "session_start_index": 1,
+  "driver": "user",
+  "ui_refresh_ms": 100
+}

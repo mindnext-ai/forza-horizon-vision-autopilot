@@ -1,0 +1,59 @@
+# Forza Horizon Vision Autopilot
+
+纯视觉闭环驾驶智能体研究项目 —— 仅凭单目前视画面在《极限竞速：地平线》竞速游戏中实现
+30–50 m/s 的自动驾驶。网络把单目图像映射到一组物理中间量（车道偏移、按弧长参数化的航点、
+速度剖面、轮胎滑移），控制头只读取这些量（detach），从而避免「像素直连踏板」的脆弱闭环。
+
+> 本仓库是一个 **综合工程仓库**，汇总了该项目的源码、数据采集工具、设计文档、研究报告与
+> 变更记录。**数据集与训练权重不包含在本仓库中**（体积过大，请见文末说明）。
+
+---
+
+## 目录结构
+
+| 目录 / 文件 | 说明 |
+| --- | --- |
+| `forza-visionai-research/` | 核心研究与实现：模型（v3/v4/v5）、训练、深度/可行驶区域、安全场、驾驶管线、可视化面板等 |
+| `智驾数据采集工具/` | 面向游戏的截图/数据采集工具（Python + PyInstaller 打包脚本） |
+| `ascii_inside_chinese/` | 采集辅助工具（画面探针 `capProbe`） |
+| `docs/` | 设计文档与路线图（v3/v4/v5 设计、可行性评估等） |
+| `openpilot-research/` | 对 openpilot 源码的研究与分析 |
+| `fh4-data-collection-guide/` | 数据采集指南 |
+| `training-guide/` · `running-guide/` | 训练 / 运行指南 |
+| `performance-comparison/` | 性能对比 |
+| `p0p1-verification-report/` | P0/P1 改进验证报告 |
+| `code-review/` | 代码审查记录 |
+| `jev-research/` | JEV 相关研究 |
+| `one-click-packages/` | 一键部署包 |
+| `archive/` | 归档资料 |
+| `项目变更全记录.md` | 从立项到当前版本的完整变更记录（按阶段） |
+| `日志.txt` | 运行日志 |
+| `ui-design-research-report.html` | UI 设计研究报告 |
+
+## 核心能力（forza-visionai-research）
+
+- **几何中间量接口**：单目图像 → 车道偏移 / 弧长航点 / 速度剖面 / 滑移，控制头仅消费这些量。
+- **多版本迭代**：`model*.py`、`train*.py`、`drive*.py` 对应 v1 → v5 的演进。
+- **感知增强**：深度估计（`depth_v4.py`）、可行驶区域（`drivable_v4.py`）、注意力与 VLA 可视化。
+- **安全层**：`safety_field_v4.py`、`safety_v3.py`、`threat_gate_v4.py` 等构成安全场与威胁门控。
+- **可视化**：多窗口驾驶舱、VLA 多候选路径、置信度面板（`panels_v4.py`、`ui/dashboard.html`）。
+
+## 环境
+
+- Python 3.10+，PyTorch(CUDA)，OpenCV（Windows 10/11）。
+- 各子项目依赖见其目录下的 `requirements.txt`。
+
+## 数据与权重说明
+
+以下内容 **未包含** 在仓库中：
+
+- `data/dataset*` —— 采集的训练数据集（GB 级）。
+- `data/models/` —— 训练权重与检查点（GB 级）。
+- `openpilot/` —— 第三方 openpilot 源码克隆（体积大，含 LFS 对象，请从其官方仓库获取）。
+
+如需复现，请按 `fh4-data-collection-guide/` 与 `training-guide/` 自行采集数据并训练，或从
+ModelScope 数据集（`yuyuggg/ForzaHorizon6`）获取。
+
+## License
+
+本仓库代码采用 MIT 许可（见 `LICENSE`）；相关素材（字体、图表资源）遵循其各自许可。

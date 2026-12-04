@@ -1,0 +1,25 @@
+# FH6 VisionAI — Python dependencies (Windows only)
+#
+# PyTorch is deliberately listed without a CUDA specifier. Install the build
+# that matches your driver FIRST, or pip resolves to the CPU-only wheel and the
+# 30 Hz control loop will not keep up:
+#
+#     pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+#     pip install -r requirements.txt
+#
+# ViGEmBus is a kernel driver, not a pip package — install it separately:
+#     https://github.com/nefarius/ViGEmBus/releases
+
+# --- model ---
+torch>=2.0
+torchvision>=0.15          # ResNet-18 backbone + ImageNet weights
+
+# --- real-time loop: scripts/drive.py ---
+numpy>=1.24
+opencv-python>=4.8         # frame resize / colour conversion
+keyboard>=0.13.5           # global F9 hotkey (needs an elevated terminal)
+vgamepad>=0.1.0            # virtual Xbox 360 pad, requires the ViGEmBus driver
+windows-capture            # Windows Graphics Capture API bindings
+
+# --- training only: scripts/train.py ---
+pandas>=2.0

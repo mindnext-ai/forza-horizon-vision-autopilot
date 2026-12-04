@@ -1,0 +1,853 @@
+# -*- coding: utf-8 -*-
+"""预训练: data/dataset/index.csv -> 驾驶模型。
+
+用法: python train.py --epochs 30 --batch-size 32 --out-dir ../data/models/run
+"""
+
+import argparse
+import csv
+import datetime
+import json
+import os
+import random
+import sys
+import time
+
+import cv2
+import numpy as np
+import pandas as pd
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader, Dataset
+
+from model import DrivingNet, FC1_DIM, N_WP_DIMS, CTRL_LINE_SCALE
+
+# ---- session 注册表: session -> (driver, wp_dirty) ----
+# driver: "user"=手柄 / "anna"=游戏AI; wp_dirty=路径不可信时屏蔽航点
+USER, ANNA = "user", "anna"
+SESSIONS = {
+    "20260713_231954": (ANNA, False), "20260713_232256": (ANNA, False),
+    "20260713_232515": (ANNA, False), "20260713_232731": (ANNA, True),
+    "20260713_233355": (ANNA, False), "20260713_233916": (ANNA, False),
+    "20260713_234344": (ANNA, False), "20260713_235058": (ANNA, True),
+    "20260714_000005": (ANNA, False), "20260714_000548": (ANNA, False),
+    "20260714_001348": (ANNA, False), "20260715_013308": (ANNA, False),
+    "20260715_014055": (ANNA, False), "20260715_014606": (ANNA, False),
+    "20260715_014955": (ANNA, False), "20260715_015746": (ANNA, False),
+    "20260715_021453": (ANNA, False), "20260715_022413": (ANNA, False),
+    "20260715_174823": (ANNA, False), "20260715_180559": (ANNA, False),
+    "20260715_183233": (ANNA, False), "20260716_165844": (USER, True),
+    "20260716_170444": (USER, True), "20260716_171253": (USER, True),
+    "20260716_171648": (USER, True), "20260716_190309": (USER, True),
+    "20260716_190905": (USER, True), "20260716_191555": (USER, False),
+    "20260716_193042": (USER, False), "20260717_011400": (USER, False),
+    "20260717_012409": (USER, False), "20260717_013035": (USER, False),
+    "20260717_153645": (USER, False), "20260717_161506": (USER, False),
+    "20260717_213500": (ANNA, False), "20260717_214044": (ANNA, False),
+    "20260717_220133": (ANNA, False), "20260718_144228": (USER, False),
+    "20260718_145420": (USER, False), "20260718_210807": (USER, False),
+    "20260718_211213": (USER, False), "20260718_211707": (USER, True),
+    "20260718_212218": (USER, True),
+}
+
+
+def _check_sessions(sessions):
+    unknown = sorted(set(sessions) - set(SESSIONS))
+    if unknown:
+        raise SystemExit(f"未登记 session: {unknown}，请在 SESSIONS 中标注后重试")
+
+
+def _is_user(s):
+    return SESSIONS[s][0] == USER
+
+
+def _wp_ok(s):
+    return not SESSIONS[s][1]
+
+
+# ---- 超参数 ----
+IMG_WIDTH, IMG_HEIGHT = 320, 180
+SPEED_NORM_DIVISOR = 100.0
+ACCEL_Z_NORM_DIVISOR = 20.0
+LOW_SPEED_THRESHOLD = 8.0
+VIDEO_FPS = 60.0
+
+LINE_FUTURE_OFFSETS_S = [0.5, 1.0]
+N_LINE_OUTPUTS = 1 + len(LINE_FUTURE_OFFSETS_S)
+SESSION_LINE_MIN_STD = 0.05
+LINE_SIGN_DEADBAND = 0.15
+LINE_SIGN_MARGIN = 0.2
+LINE_SIGN_WEIGHT = 3.0
+LINE_OFF_DEADBAND = 0.25
+OVERSAMPLE_LINE_COEF = 6.0
+CTRL_STEER_LINE_BOOST = 2.5
+LINE_CTRL_FORCE_TF = True
+
+FRAME_STACK = 3
+FRAME_STRIDE_S = 0.1
+
+WAYPOINT_ARC_DISTS_M = [8.0, 12.0, 17.0, 23.0, 30.0, 40.0, 52.0, 66.0, 85.0]
+N_WAYPOINTS = len(WAYPOINT_ARC_DISTS_M)
+WAYPOINT_NORM_DIVISOR = 50.0
+POS_JUMP_FACTOR = 3.0
+POS_JUMP_MIN_M = 2.0
+
+SLIP_OFFSETS_S = [0.0, 0.25, 0.5]
+N_SLIP_OUTPUTS = 2 * len(SLIP_OFFSETS_S)
+SLIP_CLIP = 2.0
+SLIP_NORM_DIVISOR = 2.0
+N_CTRL_OUTPUTS = 2
+
+CTRL_TEACHER_FORCING = 0.5
+MONO_WEIGHT = 0.5
+
+STEER_MAP_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "..", "data", "steer_map.json")
+ANNA_STEER_LOSS_SCALE = 0.4
+ANNA_STEER_SAT_SCALE = 0.5
+
+VTARGET_DECEL = 6.0
+VTARGET_KP = 0.15
+VTARGET_SCALE = 1.05
+
+LOSS_WEIGHTS = {
+    "steer": 8.0, "throttle": 2.0, "line": 6.0, "waypoint": 6.0,
+    "wpspeed": 3.0, "slip": 3.0, "ctrl_steer": 8.0, "ctrl_throttle": 4.0,
+}
+
+OVERSAMPLE_STEER_COEF = 4.0
+OVERSAMPLE_BRAKE_COEF = 5.0
+OVERSAMPLE_SPEED_COEF = 6.0
+OVERSAMPLE_TRANSITION_WEIGHT = 5.0
+OVERSAMPLE_CURV_COEF = 2.5
+OVERSAMPLE_MAX_WEIGHT = 30.0
+SLIPPING_FRAME_WEIGHT = 0.3
+SLIPPING_SLIP_THRESH = 2.0
+PREV_THROTTLE_AUGMENT_PROB = 0.5
+DROP_DIRTY_SESSIONS = True
+
+
+def parse_args():
+    p = argparse.ArgumentParser(description="预训练驾驶模型")
+    p.add_argument("--dataset-dir", default="../data/dataset")
+    p.add_argument("--out-dir", default="../data/models/run")
+    p.add_argument("--epochs", type=int, default=30)
+    p.add_argument("--batch-size", type=int, default=32)
+    p.add_argument("--lr", type=float, default=1e-4)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--val-frac", type=float, default=0.15)
+    p.add_argument("--gap-frac", type=float, default=0.02)
+    p.add_argument("--num-workers", type=int, default=4)
+    p.add_argument("--steer-map", default=STEER_MAP_PATH)
+    return p.parse_args()
+
+
+def load_steer_map(path):
+    if not path or not os.path.isfile(path):
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        d = json.load(f)
+    grid = np.asarray(d["speed_grid"], dtype=np.float64)
+    ratio = np.asarray(d["ratio"], dtype=np.float64)
+    if grid.shape != ratio.shape or len(grid) < 2:
+        raise SystemExit(f"steer_map 格式非法: {path}")
+    print(f"已加载 steer_map: {path}")
+    return grid, ratio
+
+
+def apply_steer_map(steer, speed, steer_map):
+    grid, ratio = steer_map
+    rho = np.interp(np.asarray(speed, dtype=np.float64), grid, ratio)
+    mapped = np.asarray(steer, dtype=np.float64) * rho
+    sat = np.abs(mapped) > 1.0
+    return np.clip(mapped, -1.0, 1.0), sat
+
+
+class _Tee:
+    def __init__(self, stream, f):
+        self.stream, self.f = stream, f
+
+    def write(self, s):
+        self.stream.write(s)
+        self.f.write(s)
+        self.f.flush()
+
+    def flush(self):
+        self.stream.flush()
+        self.f.flush()
+
+
+def head_slices():
+    line_lo, line_hi = 2, 2 + N_LINE_OUTPUTS
+    wp_lo, wp_hi = line_hi, line_hi + N_WP_DIMS * N_WAYPOINTS
+    wpspd_lo, wpspd_hi = wp_hi, wp_hi + N_WAYPOINTS
+    slip_lo, slip_hi = wpspd_hi, wpspd_hi + N_SLIP_OUTPUTS
+    return [
+        ("steer", 0, 1), ("throttle", 1, 2), ("line", line_lo, line_hi),
+        ("waypoint", wp_lo, wp_hi), ("wpspeed", wpspd_lo, wpspd_hi),
+        ("slip", slip_lo, slip_hi),
+        ("ctrl_steer", slip_hi, slip_hi + 1),
+        ("ctrl_throttle", slip_hi + 1, slip_hi + 2),
+    ]
+
+
+def loss_weight_vector(device):
+    w = LOSS_WEIGHTS
+    return torch.tensor(
+        [w["steer"], w["throttle"]]
+        + [w["line"] / N_LINE_OUTPUTS] * N_LINE_OUTPUTS
+        + [w["waypoint"] / (N_WP_DIMS * N_WAYPOINTS)] * (N_WP_DIMS * N_WAYPOINTS)
+        + [w["wpspeed"] / N_WAYPOINTS] * N_WAYPOINTS
+        + [w["slip"] / N_SLIP_OUTPUTS] * N_SLIP_OUTPUTS
+        + [w["ctrl_steer"], w["ctrl_throttle"]],
+        device=device,
+    )
+
+
+def build_meta(steer_map_path=None):
+    return {
+        "img_width": IMG_WIDTH,
+        "img_height": IMG_HEIGHT,
+        "speed_norm_divisor": SPEED_NORM_DIVISOR,
+        "accel_z_norm_divisor": ACCEL_Z_NORM_DIVISOR,
+        "state_mode": "full",
+        "state_dim": 3,
+        "state_inputs": ["speed_norm", "accel_z_norm", "prev_throttle"],
+        "n_line_outputs": N_LINE_OUTPUTS,
+        "line_future_offsets_s": LINE_FUTURE_OFFSETS_S,
+        "frame_stack": FRAME_STACK,
+        "frame_stride_s": FRAME_STRIDE_S,
+        "backbone": "resnet18",
+        "fc1_dim": FC1_DIM,
+        "n_waypoints": N_WAYPOINTS,
+        "wp_dims": N_WP_DIMS,
+        "waypoint_arc_dists_m": WAYPOINT_ARC_DISTS_M,
+        "waypoint_norm_divisor": WAYPOINT_NORM_DIVISOR,
+        "wp_speed": True,
+        "wpspeed_speed_anchored": True,
+        "n_slip_outputs": N_SLIP_OUTPUTS,
+        "slip_offsets_s": SLIP_OFFSETS_S,
+        "slip_norm_divisor": SLIP_NORM_DIVISOR,
+        "slip_supervised": True,
+        "has_ctrl_head": True,
+        "n_ctrl_outputs": N_CTRL_OUTPUTS,
+        "ctrl_decoupled": True,
+        "slip_action_conditioned": True,
+        "vtarget": True,
+        "vtarget_params": {"decel": VTARGET_DECEL, "kp": VTARGET_KP, "scale": VTARGET_SCALE},
+        "ctrl_teacher_forcing": CTRL_TEACHER_FORCING,
+        "line_sign": {
+            "deadband": LINE_SIGN_DEADBAND, "margin": LINE_SIGN_MARGIN,
+            "weight": LINE_SIGN_WEIGHT,
+        },
+        "line_follow": {
+            "ctrl_line_scale": CTRL_LINE_SCALE,
+            "line_off_deadband": LINE_OFF_DEADBAND,
+            "ctrl_steer_line_boost": CTRL_STEER_LINE_BOOST,
+            "line_ctrl_force_tf": LINE_CTRL_FORCE_TF,
+            "oversample_line_coef": OVERSAMPLE_LINE_COEF,
+            "line_to_steer_residual": True,
+        },
+        "anna_steer_map": steer_map_path,
+        "anna_steer_loss_scale": ANNA_STEER_LOSS_SCALE,
+        "ctrl_src": "geom",
+        "version": "v18.3",
+    }
+
+
+class _CsvLogger:
+    def __init__(self, path, flush_every=200):
+        self.path, self.flush_every = path, flush_every
+        self.f = self.writer = None
+        self.n = 0
+
+    def log(self, row):
+        if self.f is None:
+            self.f = open(self.path, "a", newline="", encoding="utf-8")
+            self.writer = csv.DictWriter(self.f, fieldnames=list(row))
+            if self.f.tell() == 0:
+                self.writer.writeheader()
+        self.writer.writerow(row)
+        self.n += 1
+        if self.n % self.flush_every == 0:
+            self.f.flush()
+
+    def close(self):
+        if self.f is not None:
+            self.f.flush()
+            self.f.close()
+
+
+def add_derived_columns(df, steer_map=None):
+    df = df.sort_values(["session", "frame_index"]).reset_index(drop=True)
+    sessions = df["session"].unique()
+    _check_sessions(sessions)
+
+    df["steer_ok"] = df["session"].map({s: float(_is_user(s)) for s in sessions})
+    df["is_anna"] = df["session"].map({s: float(not _is_user(s)) for s in sessions})
+    df["steer_raw"] = df["steer"].astype(float)
+    df["steer_sup"] = df["steer_ok"].astype(float)
+    anna_sessions = sorted(s for s in sessions if not _is_user(s))
+    if anna_sessions:
+        if steer_map is not None:
+            anna_mask = df["is_anna"] > 0
+            mapped, sat = apply_steer_map(
+                df.loc[anna_mask, "steer_raw"].to_numpy(),
+                df.loc[anna_mask, "speed"].to_numpy(),
+                steer_map,
+            )
+            df.loc[anna_mask, "steer"] = mapped
+            scales = np.full(anna_mask.sum(), ANNA_STEER_LOSS_SCALE, dtype=np.float64)
+            scales[sat] *= ANNA_STEER_SAT_SCALE
+            df.loc[anna_mask, "steer_sup"] = scales
+            print(f"安娜 {len(anna_sessions)} 段 steer 已映射可监督")
+        else:
+            print(f"安娜 {len(anna_sessions)} 段无 steer_map，steer/slip 屏蔽")
+
+    df["throttle"] = df["accel"] - df["brake"]
+    df["prev_throttle"] = df.groupby("session")["throttle"].shift(1).fillna(0.0)
+    for i, sec in enumerate(LINE_FUTURE_OFFSETS_S):
+        k = int(round(sec * VIDEO_FPS))
+        df[f"norm_line_f{i}"] = df.groupby("session")["norm_line"].shift(-k)
+        df[f"norm_line_f{i}"] = df[f"norm_line_f{i}"].fillna(df["norm_line"])
+    stride_frames = max(1, int(round(FRAME_STRIDE_S * VIDEO_FPS)))
+    for j in range(1, FRAME_STACK):
+        df[f"stack_path_{j}"] = df.groupby("session")["image_path"].shift(j * stride_frames)
+        df[f"stack_path_{j}"] = df[f"stack_path_{j}"].fillna(df["image_path"])
+
+    session_std = df.groupby("session")["norm_line"].std().fillna(0.0)
+    has_route = session_std >= SESSION_LINE_MIN_STD
+    df["session_clean"] = df["session"].map(has_route).astype(float)
+
+    if "pos_x" not in df.columns:
+        raise SystemExit("index.csv 缺少 pos_x/pos_z/yaw")
+    for i in range(N_WAYPOINTS):
+        df[f"wp{i}_lat"] = 0.0
+        df[f"wp{i}_fwd"] = 0.0
+        df[f"wp{i}_spd"] = 0.0
+    df["wp_valid"] = 0.0
+    for _session, g in df.groupby("session"):
+        gi = g.index.to_numpy()
+        x, z, yaw = g["pos_x"].to_numpy(), g["pos_z"].to_numpy(), g["yaw"].to_numpy()
+        spd = g["speed"].to_numpy()
+        ddx, ddz = np.diff(x), np.diff(z)
+        disp = np.hypot(ddx, ddz)
+        expect = spd[:-1] / VIDEO_FPS
+        is_jump = disp > np.maximum(POS_JUMP_FACTOR * expect, POS_JUMP_MIN_M)
+        fwd_step = ddz * np.cos(yaw[:-1]) + ddx * np.sin(yaw[:-1])
+        is_break = is_jump | (fwd_step < -0.05)
+        step = np.where(is_break, expect, disp)
+        arc = np.concatenate([[0.0], np.cumsum(step)])
+        seg = np.concatenate([[0], np.cumsum(is_break)])
+        cos_y, sin_y = np.cos(yaw), np.sin(yaw)
+        valid = np.ones(len(g), dtype=bool)
+        for i, dist in enumerate(WAYPOINT_ARC_DISTS_M):
+            j = np.searchsorted(arc, arc + dist)
+            ok = j < len(g)
+            jj = np.clip(j, 0, len(g) - 1)
+            ok &= seg[jj] == seg
+            dx, dz = x[jj] - x, z[jj] - z
+            df.loc[gi, f"wp{i}_lat"] = np.where(ok, dx * cos_y - dz * sin_y, 0.0) / WAYPOINT_NORM_DIVISOR
+            df.loc[gi, f"wp{i}_fwd"] = np.where(ok, dz * cos_y + dx * sin_y, 0.0) / WAYPOINT_NORM_DIVISOR
+            df.loc[gi, f"wp{i}_spd"] = np.where(ok, spd[jj], 0.0) / SPEED_NORM_DIVISOR
+            valid &= ok
+        df.loc[gi, "wp_valid"] = valid.astype(float)
+
+    wp_dirty = sorted(s for s in sessions if not _wp_ok(s))
+    if wp_dirty:
+        hit = df["session"].isin(wp_dirty)
+        df.loc[hit, "wp_valid"] = 0.0
+
+    spd_mat = df[[f"wp{i}_spd" for i in range(N_WAYPOINTS)]].to_numpy() * SPEED_NORM_DIVISOR
+    v_allow = spd_mat[:, -1].copy()
+    for i in range(N_WAYPOINTS - 2, -1, -1):
+        ds = WAYPOINT_ARC_DISTS_M[i + 1] - WAYPOINT_ARC_DISTS_M[i]
+        v_allow = np.minimum(spd_mat[:, i], np.sqrt(v_allow ** 2 + 2.0 * VTARGET_DECEL * ds))
+    df["v_target"] = np.sqrt(v_allow ** 2 + 2.0 * VTARGET_DECEL * WAYPOINT_ARC_DISTS_M[0])
+
+    slip_cols = ["slip_fl", "slip_fr", "slip_rl", "slip_rr"]
+    if not all(c in df.columns for c in slip_cols):
+        raise SystemExit("index.csv 缺少 slip_fl/fr/rl/rr")
+    df["slip_front"] = df[["slip_fl", "slip_fr"]].max(axis=1).clip(0.0, SLIP_CLIP) / SLIP_NORM_DIVISOR
+    df["slip_rear"] = df[["slip_rl", "slip_rr"]].max(axis=1).clip(0.0, SLIP_CLIP) / SLIP_NORM_DIVISOR
+    for i, sec in enumerate(SLIP_OFFSETS_S):
+        k = int(round(sec * VIDEO_FPS))
+        for axle in ("front", "rear"):
+            col = f"slip_{axle}_f{i}"
+            df[col] = df.groupby("session")[f"slip_{axle}"].shift(-k) if k > 0 else df[f"slip_{axle}"]
+            df[col] = df[col].fillna(df[f"slip_{axle}"])
+    df["slip_valid"] = 1.0
+    return df
+
+
+def make_split(df, val_frac, gap_frac):
+    train_idx, val_idx = [], []
+    for _session, g in df.groupby("session"):
+        g = g.sort_values("frame_index")
+        n = len(g)
+        val_n = max(1, int(n * val_frac))
+        gap_n = max(1, int(n * gap_frac))
+        train_end = max(1, n - val_n - gap_n)
+        train_idx.extend(g.index[:train_end].tolist())
+        val_idx.extend(g.index[n - val_n:].tolist())
+    return train_idx, val_idx
+
+
+class PackedJpegStore:
+    def __init__(self, images_dir, rel_paths, cache_dir, store_prefix):
+        unique_paths = sorted(set(rel_paths))
+        self.path_to_idx = {p: i for i, p in enumerate(unique_paths)}
+        self.blob_path = f"{store_prefix}.bin"
+        offsets_path = f"{store_prefix}.offsets.npy"
+        paths_path = f"{store_prefix}.paths.json"
+        reuse = False
+        if os.path.exists(self.blob_path) and os.path.exists(offsets_path) and os.path.exists(paths_path):
+            with open(paths_path, "r", encoding="utf-8") as f:
+                reuse = json.load(f) == unique_paths
+        if reuse:
+            self.offsets = np.load(offsets_path)
+            print(f"复用图像库: {self.blob_path}")
+        else:
+            self._build(images_dir, unique_paths, cache_dir, offsets_path, paths_path)
+        self._blob = None
+
+    def _build(self, images_dir, unique_paths, cache_dir, offsets_path, paths_path):
+        from concurrent.futures import ThreadPoolExecutor
+        n = len(unique_paths)
+        print(f"打包图像库: {n} 张 -> {self.blob_path}")
+
+        def encode(rel):
+            if cache_dir:
+                cache_file = os.path.join(cache_dir, rel)
+                if os.path.exists(cache_file):
+                    with open(cache_file, "rb") as f:
+                        return f.read()
+            img = cv2.imread(os.path.join(images_dir, rel))
+            img = cv2.resize(img, (IMG_WIDTH, IMG_HEIGHT), interpolation=cv2.INTER_AREA)
+            _ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            return buf.tobytes()
+
+        offsets = np.zeros(n + 1, dtype=np.int64)
+        with open(self.blob_path, "wb") as blob, ThreadPoolExecutor(max_workers=8) as ex:
+            for i, data in enumerate(ex.map(encode, unique_paths)):
+                blob.write(data)
+                offsets[i + 1] = offsets[i] + len(data)
+                if (i + 1) % 10000 == 0 or i + 1 == n:
+                    print(f"  打包: {i + 1}/{n}")
+        np.save(offsets_path, offsets)
+        with open(paths_path, "w", encoding="utf-8") as f:
+            json.dump(unique_paths, f)
+        self.offsets = offsets
+
+    def __getstate__(self):
+        d = self.__dict__.copy()
+        d["_blob"] = None
+        return d
+
+    def get(self, rel_path):
+        if self._blob is None:
+            self._blob = np.memmap(self.blob_path, dtype=np.uint8, mode="r")
+        i = self.path_to_idx[rel_path]
+        data = self._blob[self.offsets[i]:self.offsets[i + 1]]
+        img = cv2.imdecode(data, cv2.IMREAD_COLOR)
+        return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+
+class DrivingDataset(Dataset):
+    def __init__(self, df, augment, packed_store, prev_throttle_augment_prob=0.0):
+        self.df = df.reset_index(drop=True)
+        self.augment = augment
+        self.packed_store = packed_store
+        self.prev_throttle_augment_prob = prev_throttle_augment_prob
+
+    def __len__(self):
+        return len(self.df)
+
+    def _load_stack(self, paths, do_flip):
+        frames = [self.packed_store.get(p) for p in paths]
+        img = frames[0] if len(frames) == 1 else np.concatenate(frames, axis=2)
+        if do_flip:
+            img = np.ascontiguousarray(img[:, ::-1, :])
+        img = img.astype(np.float32) / 255.0
+        return torch.from_numpy(np.transpose(img, (2, 0, 1)))
+
+    def __getitem__(self, idx):
+        row = self.df.iloc[idx]
+        steer = float(row["steer"])
+        throttle = float(row["throttle"])
+        line_targets = [float(row["norm_line"])] + [
+            float(row[f"norm_line_f{i}"]) for i in range(N_LINE_OUTPUTS - 1)
+        ]
+        wp_targets = []
+        for i in range(N_WAYPOINTS):
+            wp_targets += [float(row[f"wp{i}_lat"]), float(row[f"wp{i}_fwd"])]
+        wpspd_targets = [float(row[f"wp{i}_spd"]) for i in range(N_WAYPOINTS)]
+        slip_targets = []
+        for i in range(len(SLIP_OFFSETS_S)):
+            slip_targets += [float(row[f"slip_front_f{i}"]), float(row[f"slip_rear_f{i}"])]
+
+        line_mask = float(row["session_clean"])
+        wp_mask = float(row["wp_valid"])
+        steer_mask = float(row["steer_sup"])
+        slip_mask = float(row["slip_valid"]) * float(row["steer_ok"])
+
+        do_flip = self.augment and random.random() < 0.5
+        if do_flip:
+            steer = -steer
+            line_targets = [-v for v in line_targets]
+            for i in range(0, len(wp_targets), 2):
+                wp_targets[i] = -wp_targets[i]
+
+        paths = [row[f"stack_path_{j}"] for j in range(FRAME_STACK - 1, 0, -1)] + [row["image_path"]]
+        image_t = self._load_stack(paths, do_flip)
+
+        speed = float(row["speed"])
+        accel_z = float(row["accel_z"])
+        prev_throttle = float(row["prev_throttle"])
+        if self.prev_throttle_augment_prob > 0 and random.random() < self.prev_throttle_augment_prob:
+            prev_throttle = random.uniform(-1.0, 1.0)
+            slip_mask = 0.0
+        if self.prev_throttle_augment_prob > 0 and random.random() < self.prev_throttle_augment_prob:
+            accel_z = random.uniform(-ACCEL_Z_NORM_DIVISOR, ACCEL_Z_NORM_DIVISOR)
+            slip_mask = 0.0
+        accel_z_norm = max(-1.0, min(1.0, accel_z / ACCEL_Z_NORM_DIVISOR))
+        state_t = torch.tensor(
+            [speed / SPEED_NORM_DIVISOR, accel_z_norm, prev_throttle], dtype=torch.float32)
+
+        throttle_cf = throttle
+        if float(row["wp_valid"]) > 0:
+            v_allow = float(row["v_target"]) * VTARGET_SCALE
+            if speed > v_allow:
+                throttle_cf = min(throttle_cf, max(-1.0, VTARGET_KP * (v_allow - speed)))
+
+        target_t = torch.tensor(
+            [steer, throttle] + line_targets + wp_targets + wpspd_targets + slip_targets
+            + [steer, throttle_cf], dtype=torch.float32)
+        return (image_t, state_t, target_t,
+                torch.tensor(line_mask), torch.tensor(wp_mask),
+                torch.tensor(slip_mask), torch.tensor(steer_mask))
+
+
+def compute_sample_weights(df):
+    low_speed_factor = ((LOW_SPEED_THRESHOLD - df["speed"]) / LOW_SPEED_THRESHOLD).clip(lower=0.0)
+    is_transition = (df["prev_throttle"] < -0.1) & (df["throttle"] > -0.05)
+    steer_w = df["steer"].abs() * df["steer_sup"]
+    w = (
+        1.0
+        + OVERSAMPLE_STEER_COEF * steer_w
+        + OVERSAMPLE_BRAKE_COEF * df["brake"]
+        + OVERSAMPLE_SPEED_COEF * low_speed_factor
+        + OVERSAMPLE_TRANSITION_WEIGHT * is_transition.astype(float)
+    )
+    curv = df[["wp3_lat", "wp4_lat", "wp5_lat"]].abs().max(axis=1).clip(upper=0.6) * df["wp_valid"]
+    w = w + OVERSAMPLE_CURV_COEF * curv
+    if OVERSAMPLE_LINE_COEF > 0:
+        line_off = df["norm_line"].abs().clip(upper=1.0) * df["session_clean"]
+        w = w + OVERSAMPLE_LINE_COEF * line_off
+    is_slipping = df[["slip_front", "slip_rear"]].max(axis=1) * SLIP_NORM_DIVISOR >= SLIPPING_SLIP_THRESH
+    w = w * np.where(is_slipping, SLIPPING_FRAME_WEIGHT, 1.0)
+    return w.clip(upper=OVERSAMPLE_MAX_WEIGHT).to_numpy()
+
+
+def _mono_regularizer(model, device, n_pairs=256, margin=0.02):
+    arc = torch.tensor(WAYPOINT_ARC_DISTS_M, device=device)
+    r_s = torch.exp(torch.empty(n_pairs, device=device).uniform_(
+        float(np.log(12.0)), float(np.log(150.0))))
+    r_g = r_s * torch.empty(n_pairs, device=device).uniform_(1.4, 4.0)
+    v = torch.empty(n_pairs, 1, device=device).uniform_(
+        5.0 / SPEED_NORM_DIVISOR, 65.0 / SPEED_NORM_DIVISOR)
+    slip = torch.empty(n_pairs, 1, device=device).uniform_(
+        0.1 / SLIP_NORM_DIVISOR, 0.8 / SLIP_NORM_DIVISOR)
+    sign = torch.where(torch.rand(n_pairs, 1, device=device) < 0.5, 1.0, -1.0)
+    line0 = torch.zeros(n_pairs, N_LINE_OUTPUTS, device=device)
+    scale = float(getattr(model, "ctrl_line_scale", CTRL_LINE_SCALE))
+
+    def geom(r):
+        a = arc.unsqueeze(0) / r.unsqueeze(1)
+        lat = r.unsqueeze(1) * (1 - torch.cos(a)) * sign / WAYPOINT_NORM_DIVISOR
+        fwd = r.unsqueeze(1) * torch.sin(a) / WAYPOINT_NORM_DIVISOR
+        wp = torch.stack([lat, fwd], dim=2).reshape(n_pairs, -1)
+        return torch.cat([line0 * scale, wp, v.expand(-1, N_WAYPOINTS),
+                          slip.expand(-1, N_SLIP_OUTPUTS), v], dim=1)
+
+    g = torch.cat([geom(r_s), geom(r_g)])
+    line0_2 = torch.zeros(g.shape[0], N_LINE_OUTPUTS, device=device)
+    line_bias = model.line_to_steer(line0_2)
+    steer = torch.tanh(model.ctrl_steer_mlp(g) + line_bias)
+    thr = torch.tanh(model.ctrl_throttle_mlp(g))
+    s_s, s_g = steer[:n_pairs] * sign, steer[n_pairs:] * sign
+    t_s, t_g = thr[:n_pairs], thr[n_pairs:]
+    return (torch.relu(s_g - s_s + margin).mean()
+            + torch.relu(t_s - t_g + margin).mean())
+
+
+def run_epoch(model, loader, device, criterion, optimizer=None,
+              step_logger=None, epoch=None, global_step=0,
+              tf_prob=CTRL_TEACHER_FORCING, mono_weight=MONO_WEIGHT):
+    is_train = optimizer is not None
+    model.train(is_train)
+
+    n_outputs = (2 + N_LINE_OUTPUTS + N_WP_DIMS * N_WAYPOINTS + N_WAYPOINTS
+                 + N_SLIP_OUTPUTS + N_CTRL_OUTPUTS)
+    total_loss = 0.0
+    total_mae = torch.zeros(n_outputs)
+    hard_mae = torch.zeros(n_outputs)
+    n = hard_n = 0
+    weights = loss_weight_vector(device)
+    line_lo, line_hi = 2, 2 + N_LINE_OUTPUTS
+    wp_hi = line_hi + N_WP_DIMS * N_WAYPOINTS
+    wpspd_hi = wp_hi + N_WAYPOINTS
+    slip_lo, slip_hi = wpspd_hi, wpspd_hi + N_SLIP_OUTPUTS
+
+    heads = head_slices()
+    head_loss_sum = torch.zeros(len(heads), device=device)
+    sharp_ctrl_sum = 0.0
+    sharp_ctrl_n = 0
+    mono_sum = sign_sum = 0.0
+    sign_acc_hit = sign_acc_n = 0.0
+
+    torch.set_grad_enabled(is_train)
+    for batch in loader:
+        image, state, target, line_mask, wp_mask, slip_mask, steer_mask = batch
+        image, state, target = image.to(device), state.to(device), target.to(device)
+        line_mask, wp_mask = line_mask.to(device), wp_mask.to(device)
+        slip_mask, steer_mask = slip_mask.to(device), steer_mask.to(device)
+
+        ctrl_gt = ctrl_gt_mask = ctrl_line_mask = None
+        line_now = target[:, line_lo]
+        if is_train and (tf_prob > 0 or LINE_CTRL_FORCE_TF):
+            ctrl_gt = target[:, line_lo:slip_hi]
+            if tf_prob > 0:
+                ctrl_gt_mask = (
+                    (torch.rand(target.shape[0], 1, device=device) < tf_prob).float()
+                    * line_mask.unsqueeze(1) * wp_mask.unsqueeze(1) * slip_mask.unsqueeze(1)
+                )
+            if LINE_CTRL_FORCE_TF:
+                ctrl_line_mask = (
+                    (line_now.abs() > LINE_OFF_DEADBAND).float() * line_mask
+                ).unsqueeze(1)
+        pred = model(image, state, action=target[:, :2],
+                     ctrl_gt=ctrl_gt, ctrl_gt_mask=ctrl_gt_mask,
+                     ctrl_line_mask=ctrl_line_mask)
+
+        loss_mat = criterion(pred, target)
+        mask = torch.ones_like(loss_mat)
+        mask[:, 0] = steer_mask
+        mask[:, line_lo:line_hi] = line_mask.unsqueeze(1)
+        mask[:, line_hi:wp_hi] = wp_mask.unsqueeze(1)
+        mask[:, wp_hi:wpspd_hi] = wp_mask.unsqueeze(1)
+        mask[:, slip_lo:slip_hi] = slip_mask.unsqueeze(1)
+        mask[:, slip_hi] = steer_mask
+        if CTRL_STEER_LINE_BOOST > 1.0:
+            off = ((line_now.abs() > LINE_OFF_DEADBAND).float() * line_mask
+                   * (steer_mask > 0).float())
+            mask[:, slip_hi] = mask[:, slip_hi] * (
+                1.0 + (CTRL_STEER_LINE_BOOST - 1.0) * off)
+        per_output_loss = (loss_mat * mask).sum(dim=0) / mask.sum(dim=0).clamp(min=1.0)
+        loss = (per_output_loss * weights).sum()
+
+        line_pred = pred[:, line_lo:line_hi]
+        line_tgt = target[:, line_lo:line_hi]
+        sign_active = (line_tgt.abs() > LINE_SIGN_DEADBAND).float() * line_mask.unsqueeze(1)
+        sign_loss = None
+        if LINE_SIGN_WEIGHT > 0:
+            hinge = torch.relu(LINE_SIGN_MARGIN - line_pred * torch.sign(line_tgt + 1e-12))
+            sign_loss = (hinge * sign_active).sum() / sign_active.sum().clamp(min=1.0)
+            sign_sum += sign_loss.item() * image.size(0)
+        act0 = (line_tgt[:, 0].abs() > LINE_SIGN_DEADBAND) & (line_mask > 0)
+        if act0.any():
+            sign_acc_hit += ((line_pred[:, 0] * line_tgt[:, 0] > 0) & act0).sum().item()
+            sign_acc_n += act0.sum().item()
+
+        mono = None
+        if is_train and mono_weight > 0:
+            mono = _mono_regularizer(model, device)
+            mono_sum += mono.item() * image.size(0)
+
+        if is_train:
+            optimizer.zero_grad()
+            reg = loss
+            if sign_loss is not None:
+                reg = reg + LINE_SIGN_WEIGHT * sign_loss
+            if mono is not None:
+                reg = reg + mono_weight * mono
+            reg.backward()
+            optimizer.step()
+            global_step += 1
+
+        batch_n = image.size(0)
+        total_loss += loss.item() * batch_n
+        abs_err = (pred.detach().cpu() - target.detach().cpu()).abs()
+        total_mae += abs_err.mean(dim=0) * batch_n
+        pol = per_output_loss.detach()
+        batch_head_vec = torch.stack(
+            [(pol[lo:hi] * weights[lo:hi]).sum() for _, lo, hi in heads])
+        head_loss_sum += batch_head_vec * batch_n
+
+        if is_train and step_logger is not None:
+            row = {"step": global_step, "epoch": epoch, "loss": round(loss.item(), 6)}
+            row.update({name: round(v, 6) for (name, _, _), v in
+                        zip(heads, batch_head_vec.tolist())})
+            step_logger.log(row)
+
+        target_cpu = target.detach().cpu()
+        steer_ok_cpu = steer_mask.detach().cpu() > 0
+        hard = ((target_cpu[:, 0].abs() > 0.1) & steer_ok_cpu) | (target_cpu[:, 1] < -0.1)
+        if hard.any():
+            hard_mae += abs_err[hard].sum(dim=0)
+            hard_n += hard.sum().item()
+        sharp = (target_cpu[:, 0].abs() > 0.4) & steer_ok_cpu
+        if sharp.any():
+            sharp_ctrl_sum += abs_err[sharp, slip_hi].sum().item()
+            sharp_ctrl_n += sharp.sum().item()
+        n += batch_n
+
+    torch.set_grad_enabled(True)
+    hard_mae_list = (hard_mae / hard_n).tolist() if hard_n > 0 else [float("nan")] * n_outputs
+    head_loss_epoch = dict(zip([name for name, _, _ in heads], (head_loss_sum / n).tolist()))
+    if mono_weight > 0 and is_train:
+        head_loss_epoch["mono_reg"] = mono_sum / n
+    if LINE_SIGN_WEIGHT > 0 and is_train:
+        head_loss_epoch["line_sign"] = sign_sum / n
+    head_loss_epoch["line_sign_acc"] = (
+        sign_acc_hit / sign_acc_n if sign_acc_n > 0 else float("nan"))
+    sharp_ctrl_mae = sharp_ctrl_sum / sharp_ctrl_n if sharp_ctrl_n > 0 else float("nan")
+    return (total_loss / n, (total_mae / n).tolist(), hard_mae_list, hard_n,
+            head_loss_epoch, sharp_ctrl_mae, sharp_ctrl_n, global_step)
+
+
+def main():
+    args = parse_args()
+    os.makedirs(args.out_dir, exist_ok=True)
+
+    log_f = open(os.path.join(args.out_dir, "train.log"), "a", encoding="utf-8")
+    sys.stdout = _Tee(sys.__stdout__, log_f)
+    sys.stderr = _Tee(sys.__stderr__, log_f)
+    run_started = datetime.datetime.now()
+    print(f"\n训练开始: {run_started.isoformat(timespec='seconds')}")
+
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    torch.cuda.manual_seed_all(args.seed)
+
+    index_path = os.path.join(args.dataset_dir, "index.csv")
+    images_dir = os.path.join(args.dataset_dir, "images")
+    steer_map = load_steer_map(args.steer_map)
+    df = add_derived_columns(pd.read_csv(index_path), steer_map=steer_map)
+    if DROP_DIRTY_SESSIONS:
+        dirty = sorted(s for s in df["session"].unique() if not _wp_ok(s))
+        if dirty:
+            n0 = len(df)
+            df = df[~df["session"].isin(dirty)].reset_index(drop=True)
+            print(f"丢弃 dirty session {len(dirty)} 个: {n0} -> {len(df)} 帧")
+    print(f"数据集 {len(df)} 条, {df['session'].nunique()} 段")
+
+    train_idx, val_idx = make_split(df, args.val_frac, args.gap_frac)
+    train_df, val_df = df.loc[train_idx], df.loc[val_idx]
+    print(f"训练 {len(train_df)} / 验证 {len(val_df)}")
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print(f"设备: {device}")
+
+    path_cols = ["image_path"] + [f"stack_path_{j}" for j in range(1, FRAME_STACK)]
+    all_paths = pd.concat([d[c] for d in (train_df, val_df) for c in path_cols])
+    jpg_cache = os.path.join(args.dataset_dir, f"images_cache_{IMG_WIDTH}x{IMG_HEIGHT}")
+    store_prefix = os.path.join(args.dataset_dir, f"images_packed_{IMG_WIDTH}x{IMG_HEIGHT}")
+    packed_store = PackedJpegStore(
+        images_dir, all_paths,
+        jpg_cache if os.path.isdir(jpg_cache) else None, store_prefix)
+
+    train_ds = DrivingDataset(
+        train_df, augment=True, packed_store=packed_store,
+        prev_throttle_augment_prob=PREV_THROTTLE_AUGMENT_PROB)
+    val_ds = DrivingDataset(val_df, augment=False, packed_store=packed_store)
+
+    sample_weights = compute_sample_weights(train_df)
+    sampler = torch.utils.data.WeightedRandomSampler(
+        sample_weights, num_samples=len(train_df), replacement=True)
+
+    train_loader = DataLoader(
+        train_ds, batch_size=args.batch_size, sampler=sampler,
+        num_workers=args.num_workers, pin_memory=True,
+        persistent_workers=args.num_workers > 0)
+    val_loader = DataLoader(
+        val_ds, batch_size=args.batch_size, shuffle=False,
+        num_workers=args.num_workers, pin_memory=True,
+        persistent_workers=args.num_workers > 0)
+
+    model = DrivingNet(
+        n_line_outputs=N_LINE_OUTPUTS, frame_stack=FRAME_STACK,
+        n_waypoints=N_WAYPOINTS, n_slip_outputs=N_SLIP_OUTPUTS).to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        optimizer, mode="min", factor=0.5, patience=3)
+    criterion = nn.SmoothL1Loss(reduction="none")
+
+    map_path = os.path.abspath(args.steer_map) if steer_map is not None else None
+    with open(os.path.join(args.out_dir, "meta.json"), "w", encoding="utf-8") as f:
+        json.dump(build_meta(steer_map_path=map_path), f, ensure_ascii=False, indent=2)
+
+    step_logger = _CsvLogger(os.path.join(args.out_dir, "steps.csv"))
+    metrics_csv_path = os.path.join(args.out_dir, "metrics.csv")
+    head_names = [name for name, _, _ in head_slices()]
+    if not os.path.exists(metrics_csv_path):
+        with open(metrics_csv_path, "w", encoding="utf-8") as f:
+            f.write(
+                "epoch,time_s,lr,train_loss,val_loss,val_steer_mae,val_throttle_mae,"
+                "val_line_now_mae,val_line_sign_acc,wp_lat_mae_m,wp_fwd_mae_m,"
+                "wp_spd_mae_mps,slip_mae,hard_steer_mae,hard_throttle_mae,hard_n,"
+                "sharp_ctrl_steer_mae,sharp_n,"
+                + ",".join(f"val_{h}_loss" for h in head_names) + "\n")
+
+    best_val_loss, best_epoch = float("inf"), 0
+    global_step = 0
+    for epoch in range(1, args.epochs + 1):
+        epoch_start = time.perf_counter()
+        train_loss, _, _, _, _, _, _, global_step = run_epoch(
+            model, train_loader, device, criterion, optimizer,
+            step_logger=step_logger, epoch=epoch, global_step=global_step)
+        val_loss, val_mae, val_hard_mae, hard_n, val_head_loss, sharp_ctrl_mae, sharp_n, _ = run_epoch(
+            model, val_loader, device, criterion, optimizer=None, tf_prob=0.0, mono_weight=0.0)
+        epoch_time = time.perf_counter() - epoch_start
+        scheduler.step(val_loss)
+        if val_loss < best_val_loss:
+            best_val_loss, best_epoch = val_loss, epoch
+
+        wp_base = 2 + N_LINE_OUTPUTS
+        wp_lat_mae = (sum(val_mae[wp_base:wp_base + N_WP_DIMS * N_WAYPOINTS:N_WP_DIMS])
+                      / N_WAYPOINTS * WAYPOINT_NORM_DIVISOR)
+        wp_fwd_mae = (sum(val_mae[wp_base + 1:wp_base + N_WP_DIMS * N_WAYPOINTS:N_WP_DIMS])
+                      / N_WAYPOINTS * WAYPOINT_NORM_DIVISOR)
+        spd_base = wp_base + N_WP_DIMS * N_WAYPOINTS
+        wpspd_mae = sum(val_mae[spd_base:spd_base + N_WAYPOINTS]) / N_WAYPOINTS * SPEED_NORM_DIVISOR
+        slip_base = spd_base + N_WAYPOINTS
+        slip_mae = sum(val_mae[slip_base:slip_base + N_SLIP_OUTPUTS]) / N_SLIP_OUTPUTS * SLIP_NORM_DIVISOR
+        ctrl_base = slip_base + N_SLIP_OUTPUTS
+        lr_now = optimizer.param_groups[0]["lr"]
+        line_sign_acc = val_head_loss.get("line_sign_acc", float("nan"))
+        print(
+            f"[epoch {epoch}/{args.epochs}] train={train_loss:.4f} val={val_loss:.4f} "
+            f"steer/thr={val_mae[0]:.4f}/{val_mae[1]:.4f} "
+            f"ctrl={val_mae[ctrl_base]:.4f}/{val_mae[ctrl_base + 1]:.4f} "
+            f"wp_lat={wp_lat_mae:.2f}m wp_spd={wpspd_mae:.1f} lr={lr_now:.2e}")
+
+        with open(metrics_csv_path, "a", encoding="utf-8") as f:
+            f.write(
+                f"{epoch},{epoch_time:.1f},{lr_now:.3e},{train_loss:.6f},{val_loss:.6f},"
+                f"{val_mae[0]:.6f},{val_mae[1]:.6f},{val_mae[2]:.6f},{line_sign_acc:.4f},"
+                f"{wp_lat_mae:.4f},{wp_fwd_mae:.4f},{wpspd_mae:.4f},{slip_mae:.6f},"
+                f"{val_hard_mae[0]:.6f},{val_hard_mae[1]:.6f},{hard_n},"
+                f"{sharp_ctrl_mae:.6f},{sharp_n},"
+                + ",".join(f"{val_head_loss[h]:.6f}" for h in head_names) + "\n")
+
+        ckpt_path = os.path.join(args.out_dir, f"model_{epoch}.pt")
+        torch.save(model.state_dict(), ckpt_path)
+        print(f"  保存 {ckpt_path}")
+
+    print(f"训练结束, best val_loss={best_val_loss:.4f} (epoch {best_epoch})")
+    step_logger.close()
+
+
+if __name__ == "__main__":
+    main()

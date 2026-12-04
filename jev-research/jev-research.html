@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>引入 Jev 判断型决策模型 · 可行性 / 有效性研究报告</title>
+<style>
+  :root{
+    --bg:#0b0d10; --panel:#12161b; --panel2:#171c22; --line:#2a323c;
+    --tx:#e8ebf0; --mut:#93a0b0; --dim:#6b7684;
+    --amber:#ffb020; --orange:#ff7a29; --green:#4ec97a; --red:#f2544b; --grey:#8b95a1;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--tx);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",
+      "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:15px; line-height:1.75; letter-spacing:.01em;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px; margin:0 auto; padding:56px 28px 96px}
+
+  /* ---------- hero ---------- */
+  .hero{
+    position:relative; border:2px solid var(--line); border-radius:18px;
+    background:
+      radial-gradient(120% 140% at 8% 0%, rgba(255,176,32,.10), transparent 55%),
+      radial-gradient(110% 130% at 100% 100%, rgba(255,122,41,.08), transparent 60%),
+      var(--panel);
+    padding:38px 36px 34px; overflow:hidden;
+  }
+  .kicker{
+    font-size:12px; font-weight:700; letter-spacing:.22em; text-transform:uppercase;
+    color:var(--amber); margin-bottom:14px;
+  }
+  h1{font-size:31px; line-height:1.28; margin:0 0 14px; font-weight:800; letter-spacing:-.01em}
+  h1 em{font-style:normal; color:var(--amber)}
+  .lede{color:var(--mut); font-size:15.5px; margin:0 0 22px; max-width:78ch}
+  .verdict{
+    display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:24px;
+  }
+  .v-card{
+    border:2px solid var(--line); border-radius:12px; background:rgba(0,0,0,.32);
+    padding:14px 15px;
+  }
+  .v-card .t{font-size:11.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--dim); font-weight:700}
+  .v-card .v{font-size:16px; font-weight:800; margin-top:6px}
+  .v-card .d{font-size:12.5px; color:var(--mut); margin-top:5px; line-height:1.55}
+  .no{color:var(--red)} .yes{color:var(--green)} .maybe{color:var(--amber)}
+
+  /* ---------- sections ---------- */
+  section{margin-top:56px}
+  h2{
+    font-size:12.5px; font-weight:800; letter-spacing:.2em; text-transform:uppercase;
+    color:var(--amber); margin:0 0 6px;
+  }
+  h2 + .h2sub{font-size:23px; font-weight:800; margin:0 0 18px; letter-spacing:-.01em; line-height:1.35}
+  h3{font-size:16px; font-weight:750; margin:26px 0 10px; color:var(--tx)}
+
+  p{margin:0 0 14px; color:#cdd5df}
+  code{
+    background:#1c222a; border:1px solid var(--line); border-radius:5px;
+    padding:1px 6px; font-size:13px; font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+    color:#ffd79a;
+  }
+  strong{color:#fff; font-weight:750}
+  .mut{color:var(--mut)}
+
+  /* ---------- table ---------- */
+  .tw{border:2px solid var(--line); border-radius:14px; overflow:hidden; background:var(--panel)}
+  table{width:100%; border-collapse:collapse; font-size:14px}
+  th{
+    background:#0f1419; text-align:left; font-size:11.5px; letter-spacing:.12em;
+    text-transform:uppercase; color:var(--dim); font-weight:800;
+    padding:12px 14px; border-bottom:2px solid var(--line);
+  }
+  td{padding:12px 14px; border-bottom:2px solid #1b2129; vertical-align:top; color:#c9d1db}
+  tr:last-child td{border-bottom:none}
+  td.k{color:#fff; font-weight:700; white-space:nowrap}
+  .badge{
+    display:inline-block; font-size:11.5px; font-weight:800; padding:2px 9px;
+    border-radius:999px; border:2px solid; white-space:nowrap;
+  }
+  .b-no{border-color:#7a2f2b; color:#ff8b83; background:rgba(242,84,75,.12)}
+  .b-warn{border-color:#7a5a1e; color:#ffcf7a; background:rgba(255,176,32,.12)}
+  .b-ok{border-color:#2b6b45; color:#8be0a8; background:rgba(78,201,122,.12)}
+
+  /* ---------- cards ---------- */
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:16px}
+  .card{
+    border:2px solid var(--line); border-radius:14px; background:var(--panel);
+    padding:20px 22px;
+  }
+  .card h4{margin:0 0 8px; font-size:15px; font-weight:800}
+  .card ul{margin:8px 0 0; padding-left:19px}
+  .card li{margin:6px 0; color:#c9d1db}
+  .card.warn{background:linear-gradient(180deg, rgba(255,176,32,.06), transparent 40%), var(--panel)}
+  .card.bad{background:linear-gradient(180deg, rgba(242,84,75,.07), transparent 40%), var(--panel)}
+  .card.good{background:linear-gradient(180deg, rgba(78,201,122,.07), transparent 40%), var(--panel)}
+
+  /* ---------- tiers svg ---------- */
+  .fig{border:2px solid var(--line); border-radius:14px; background:#0e1218; padding:18px}
+  .figcap{font-size:12.5px; color:var(--dim); margin-top:10px; text-align:center}
+
+  /* ---------- callout ---------- */
+  .call{
+    border-left:5px solid var(--amber); background:rgba(255,176,32,.07);
+    border-radius:0 12px 12px 0; padding:16px 20px; margin:20px 0;
+  }
+  .call.red{border-left-color:var(--red); background:rgba(242,84,75,.08)}
+  .call.green{border-left-color:var(--green); background:rgba(78,201,122,.08)}
+  .call .lb{font-size:11.5px; font-weight:800; letter-spacing:.14em; text-transform:uppercase; color:var(--amber); display:block; margin-bottom:6px}
+  .call.red .lb{color:#ff8b83} .call.green .lb{color:#8be0a8}
+
+  pre{
+    background:#0d1116; border:2px solid var(--line); border-radius:12px;
+    padding:16px 18px; overflow-x:auto; font-size:13px; line-height:1.65;
+    font-family:ui-monospace,SFMono-Regular,Consolas,monospace; color:#c9d1db; margin:14px 0;
+  }
+  pre .c{color:#5f6b79}
+  .foot{margin-top:64px; padding-top:22px; border-top:2px solid var(--line); font-size:12.5px; color:var(--dim)}
+  .foot a{color:var(--amber); text-decoration:none; border-bottom:2px solid rgba(255,176,32,.3)}
+  @media(max-width:860px){
+    .verdict{grid-template-columns:1fr 1fr}
+    .grid2{grid-template-columns:1fr}
+    h1{font-size:25px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ============ HERO ============ -->
+  <header class="hero">
+    <div class="kicker">Forza VisionAI · 技术选型评估 · 2026-09-21</div>
+    <h1>引入 Jev「判断型」决策模型：<em>可行性</em>与<em>有效性</em></h1>
+    <p class="lede">
+      以 TypeSafe AI 的 Jev（System One 决策模型）为对象，对照本项目 V3/V4 现有架构
+      与 13 万帧数据集，评估"把判断交给云端专用模型"这条路在<b>控制环内</b>与<b>离线侧</b>
+      分别意味着什么。
+    </p>
+    <div class="verdict">
+      <div class="v-card">
+        <div class="t">控制环内接管</div>
+        <div class="v no">不可行</div>
+        <div class="d">无视觉输入 · 300ms 迟滞 · 云端长尾无上界</div>
+      </div>
+      <div class="v-card">
+        <div class="t">慢路径 advisory</div>
+        <div class="v maybe">可行 / 存疑</div>
+        <div class="d">形态匹配，但风险场 &lt;0.1ms 已做完同形判断</div>
+      </div>
+      <div class="v-card">
+        <div class="t">离线数据治理</div>
+        <div class="v yes">值得试</div>
+        <div class="d">日志归因 · 难例筛选 · 场景打标</div>
+      </div>
+      <div class="v-card">
+        <div class="t">成本</div>
+        <div class="v yes">极低</div>
+        <div class="d">$0.042/M 输入，输出免费</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ 0 一句话 ============ -->
+  <section>
+    <h2>Executive Summary</h2>
+    <div class="h2sub">一句话结论</div>
+    <div class="call red">
+      <span class="lb">Verdict</span>
+      Jev 解决的是"<b>便宜的快速判断</b>"问题。而本项目 V5 设计文档 §1 已经写明：
+      <b>延迟不是瓶颈，瓶颈在规划与安全评估的质量</b>。往一个"不缺判断速度"的系统里再塞一个
+      "更慢的判断题"，收益接近零，代价是新增一个网线被拔就瘫的故障点，外加 300ms 的相位错位。
+    </div>
+    <p>
+      真正能回答"有效性"的不是论证，而是实验。本报告给出一个<b>零风险、不碰控制环</b>的
+      离线对照实验方案（<code>code-review/jev_probe.py</code>），以及提前定死的<b>退出条件</b>
+      ——预期结论是被否决，而这本身就是有价值的结论。
+    </p>
+    <p class="mut">
+      另：项目里确实存在 VLA 模块，但它与 Jev <b>不是同类、不能互相替代</b>，
+      而且它恰好是"本地专用件已经做得更快"的直接证据 —— 详见 <b>04 · VLA vs Jev</b>。
+    </p>
+  </section>
+
+  <!-- ============ 1 事实卡 ============ -->
+  <section>
+    <h2>01 · What is Jev</h2>
+    <div class="h2sub">Jev 事实卡（外部信息，非本机核实）</div>
+    <div class="tw">
+      <table>
+        <tr><th style="width:150px">项</th><th>内容</th></tr>
+        <tr><td class="k">出品</td><td>TypeSafe AI —— 创始人前 OpenAI 研究员，约 4000 万美元种子轮，研发约两年</td></tr>
+        <tr><td class="k">发布</td><td>2026-09-15（美国时间）；排队制 / 早期访问；<b>未开源、无本地权重</b></td></tr>
+        <tr><td class="k">定位</td><td>System One 决策模型（借 Kahneman「快思考」命名）：<b>只判断，不生成文本</b></td></tr>
+        <tr><td class="k">训练</td><td>RLCD —— Reinforcement Learning for Calibrated <b>Decisions</b></td></tr>
+        <tr><td class="k">三类问题</td><td><code>Noul</code> 是非概率 · <code>Choice</code> 选项集概率 · <code>Score</code> 分级打分；
+            <b>一次请求可并行多问</b>（问题数增加几乎不增加延迟，只增 token）</td></tr>
+        <tr><td class="k">输出</td><td>结构化 JSON（概率 + confidence），无自然语言</td></tr>
+        <tr><td class="k">延迟</td><td>官方 70–500ms；第三方实测 <b>p50 311ms / p95 482ms</b></td></tr>
+        <tr><td class="k">价格</td><td>输入 <b>$0.042 / M tokens</b>，输出基本免费 —— 比前沿模型低约两个数量级</td></tr>
+        <tr><td class="k">准确率</td><td>官方 4 类业务基准均值 <b>67.8%</b>（前沿模型约 73%）；高置信度子集 &gt;90%；
+            二选一 / 四选一接近小模型水平；<b>几十类复杂意图会明显下降</b></td></tr>
+        <tr><td class="k">硬限制</td><td>纯文本 / 结构化输入（<b>无图无音频</b>）· 不做多步复杂推理 · 单次 ≤255 选项 ·
+            英文最成熟、中文需自测 · 仅云端 API</td></tr>
+      </table>
+    </div>
+
+    <h3>两次最相关的公开实验</h3>
+    <div class="grid2">
+      <div class="card good">
+        <h4>HighwayEnv 驾驶实验（2026-09-18 · 第三方）</h4>
+        <ul>
+          <li>把车辆位置/速度/控制律打包 JSON，用 <code>Noul</code> 逐动作问"这样走会不会撞"，代码负责选动作与阈值</li>
+          <li>3 车道 · 30 车 · 60 秒 · <b>1,203.72 m 无碰撞</b></li>
+          <li>决策率仅 <b>2.73 次/秒</b>，p50 311ms / p95 482ms</li>
+          <li>对照 <code>gpt-5.6-luna</code>：首响应 14.28s，<b>7.4 秒即撞</b></li>
+          <li class="mut">前提：完美结构化状态 + 无视觉 + 简化高速场景 + 2.7Hz；作者自述"非受控基准"</li>
+        </ul>
+      </div>
+      <div class="card bad">
+        <h4>explainx 自动驾驶反驳文（2026-09-17）</h4>
+        <ul>
+          <li>慢一个数量级：300ms 对 20ms 预算——70mph 下 300ms 车身已走 <b>约 9 米</b></li>
+          <li>网络不可选也不可用："死区里车怎么办"没有可接受答案</li>
+          <li><b>看不见</b>：只吃结构化输入，而驾驶首先是感知问题</li>
+          <li>控制策略早已在本地以同样速度运行 —— 换成云端是<b>全面降级</b></li>
+          <li>安全关键看<b>尾部</b>不看均值，云端 API 的尾部调用方无法界定</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 2 分层图 ============ -->
+  <section>
+    <h2>02 · Where it fits</h2>
+    <div class="h2sub">三层结构：Jev 只在最外层成立</div>
+    <div class="fig">
+      <svg viewBox="0 0 680 300" width="100%" role="img" aria-label="三层决策结构示意图">
+        <defs>
+          <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" fill="#8b95a1"/>
+          </marker>
+        </defs>
+
+        <!-- tier 1 control -->
+        <rect x="16" y="18" width="648" height="76" rx="12" fill="#1d1416" stroke="#7a2f2b" stroke-width="2"/>
+        <text x="34" y="46" fill="#ff8b83" font-size="13" font-weight="800" letter-spacing="1.5">控制环 · 30Hz · 预算 33ms</text>
+        <text x="34" y="72" fill="#c9d1db" font-size="13">DrivingNetV4 前向 6–8ms　→　SafetyFieldV4 择优 &lt;0.1ms　→　safety_v3 七项检查 &lt;1ms　→　手柄输出</text>
+        <text x="34" y="88" fill="#6b7684" font-size="12">Jev：300ms 迟滞 + 云端长尾 ⇒ 无法进入</text>
+
+        <!-- tier 2 slow -->
+        <rect x="16" y="110" width="648" height="76" rx="12" fill="#1c1811" stroke="#7a5a1e" stroke-width="2"/>
+        <text x="34" y="138" fill="#ffcf7a" font-size="13" font-weight="800" letter-spacing="1.5">慢路径 · 5Hz · 预算 200ms（V5 P0-2 既有框架）</text>
+        <text x="34" y="164" fill="#c9d1db" font-size="13">世界模型 rollout / YOLO 危险度 / 风险场评分 —— 结果供快路径复用</text>
+        <text x="34" y="180" fill="#6b7684" font-size="12">Jev：可做「第二意见」，但只写面板与日志，<tspan fill="#ff8b83" font-weight="700">绝不写回 steer/throttle</tspan></text>
+
+        <!-- tier 3 offline -->
+        <rect x="16" y="202" width="648" height="76" rx="12" fill="#101a13" stroke="#2b6b45" stroke-width="2"/>
+        <text x="34" y="230" fill="#8be0a8" font-size="13" font-weight="800" letter-spacing="1.5">离线层 · 无时间约束 · 13 万帧数据集</text>
+        <text x="34" y="256" fill="#c9d1db" font-size="13">日志归因 · 难例/坏帧筛选 · 场景打标 · 采集质检 —— map-reduce 分类形状</text>
+        <text x="34" y="272" fill="#6b7684" font-size="12">Jev：唯一真正合适的落点；错了赔时间，不赔安全</text>
+
+        <line x1="12" y1="100" x2="12" y2="204" stroke="#8b95a1" stroke-width="2" marker-end="url(#ar)"/>
+      </svg>
+      <div class="figcap">从内到外：控制环 → 慢路径 → 离线。Jev 的适配度随层级外移单调上升。</div>
+    </div>
+  </section>
+
+  <!-- ============ 3 决策点映射 ============ -->
+  <section>
+    <h2>03 · Decision-point Mapping</h2>
+    <div class="h2sub">本项目 8 个「判断型」决策点逐点打分</div>
+    <div class="tw">
+      <table>
+        <tr>
+          <th style="width:34px">#</th><th>决策点</th><th>现有实现</th>
+          <th style="width:96px">判断形态</th><th style="width:88px">延迟预算</th><th style="width:104px">Jev 适配</th>
+        </tr>
+        <tr>
+          <td>1</td><td class="k">转向 / 油门连续输出</td>
+          <td>DrivingNetV4 前向 ~6–8ms</td>
+          <td>连续回归</td><td>33ms</td>
+          <td><span class="badge b-no">✗ 不适用</span></td>
+        </tr>
+        <tr>
+          <td>2</td><td class="k">8 条候选轨迹择优</td>
+          <td>SafetyFieldV4.select_safest <b>&lt;0.1ms</b></td>
+          <td>Choice 8 选 1</td><td>33ms</td>
+          <td><span class="badge b-warn">△ 形态匹配<br>但相位错位</span></td>
+        </tr>
+        <tr>
+          <td>3</td><td class="k">7 项安全检查 / 刹车判定</td>
+          <td>safety_v3 确定性规则 <b>&lt;1ms</b></td>
+          <td>是非 + 阈值</td><td>33ms</td>
+          <td><span class="badge b-no">✗ 负收益</span></td>
+        </tr>
+        <tr>
+          <td>4</td><td class="k">车辆危险度</td>
+          <td>YOLOv8n 10Hz（<b>视觉</b>）</td>
+          <td>回归 + 阈值</td><td>100ms</td>
+          <td><span class="badge b-no">✗ 无视觉输入</span></td>
+        </tr>
+        <tr>
+          <td>5</td><td class="k">VLA 指令选择（8 条）</td>
+          <td>人工热键 F10 / F11</td>
+          <td>Choice 8 选 1</td><td>无硬约束</td>
+          <td><span class="badge b-ok">✓ 形态最契合</span></td>
+        </tr>
+        <tr>
+          <td>6</td><td class="k">采集质量判定 / 难例筛选</td>
+          <td>无（人工翻 sessions.txt）</td>
+          <td>Choice / Score</td><td>离线</td>
+          <td><span class="badge b-ok">✓ 高价值</span></td>
+        </tr>
+        <tr>
+          <td>7</td><td class="k">实车日志归因（偏航 / 误刹）</td>
+          <td>人工翻 CSV 与 日志.txt</td>
+          <td>Choice 分类</td><td>离线</td>
+          <td><span class="badge b-ok">✓ 高价值</span></td>
+        </tr>
+        <tr>
+          <td>8</td><td class="k">场景 / 赛道打标</td>
+          <td>无</td>
+          <td>Choice</td><td>离线</td>
+          <td><span class="badge b-warn">△ 需先建描述</span></td>
+        </tr>
+      </table>
+    </div>
+    <p class="mut" style="margin-top:14px">
+      适配度高的全在 5、6、7、8 这些<b>离线 / 低频</b>路径上；控制环内的 1–4 要么不需要它，
+      要么它根本做不了。这不是巧合，是架构决定的。
+    </p>
+  </section>
+
+  <!-- ============ 3.5 VLA 澄清 ============ -->
+  <section>
+    <h2>04 · VLA vs Jev</h2>
+    <div class="h2sub">先把项目里那个「VLA」说清楚：它不是 Jev 的同类，也替不掉 Jev</div>
+
+    <p>
+      项目里确实有 VLA：<code>vla_v3.py</code>（FiLM 调制）与 <code>vla_attention_v4.py</code>
+      （语言 Query × 视觉 Token 交叉注意力）。但它<b>不是</b>通常说的"视觉-语言-动作大模型"：
+      语言侧是一张 <b>8 行可学习 embedding 表</b>（<code>nn.Embedding(8, 64)</code>，无文本编码器）；
+      视觉侧是 <b>16 个 256 维 CNN 空间 Token</b>（4×4 池化特征）；输出是一个 <b>256 维调制向量</b>，
+      经标量门控残差加回 <code>fc1</code>。参数约 0.2M，单次前向 <b>&lt;0.5ms</b>。
+    </p>
+
+    <div class="tw">
+      <table>
+        <tr><th style="width:132px">维度</th>
+            <th>项目 VLA（<code>vla_v3</code> / <code>vla_attention_v4</code>）</th>
+            <th>Jev</th></tr>
+        <tr><td class="k">语言侧</td>
+            <td>8 行可学习 embedding（查表）· <b>无文本编码器</b></td>
+            <td>真自然语言文本</td></tr>
+        <tr><td class="k">视觉侧</td>
+            <td>16 × 256d CNN 空间 Token，注意力直接吃</td>
+            <td><b>无</b></td></tr>
+        <tr><td class="k">输出</td>
+            <td>256d 调制向量（残差加回 fc1）</td>
+            <td>结构化概率 JSON</td></tr>
+        <tr><td class="k">参数量</td><td>约 0.2M</td><td>未公开（云端）</td></tr>
+        <tr><td class="k">延迟</td><td><b>&lt;0.5ms</b></td><td>300ms</td></tr>
+        <tr><td class="k">作用性质</td>
+            <td><b>条件化 —— 改变模型行为</b></td>
+            <td><b>判断 —— 只给结论，不改变行为</b></td></tr>
+        <tr><td class="k">可训练</td><td>端到端可训</td><td>黑盒，只能调提示词</td></tr>
+        <tr><td class="k">依赖网络</td><td>否</td><td><b>必须</b></td></tr>
+      </table>
+    </div>
+
+    <div class="grid2" style="margin-top:18px">
+      <div class="card bad">
+        <h4>① 它救不了 Jev —— 反而坐实了反驳</h4>
+        <ul>
+          <li>Jev 输出的是"判断结论"，<b>不输出调制向量</b>，无法替换 VLA 的角色，也无法叠加</li>
+          <li>项目 VLA 已在本地把"语言条件化 + 视觉"做完，且<b>快了三个数量级</b></li>
+          <li>explainx 反驳第 4 条「控制策略早已在本地以同样速度运行」，在本项目有<b>直接实物</b>：
+              就是这个 0.2M、&lt;0.5ms 的模块</li>
+        </ul>
+      </div>
+      <div class="card warn">
+        <h4>② 但它暴露了一个真实真空</h4>
+        <ul>
+          <li>项目的"语言侧"其实<b>没有任何语言理解</b>：8 条指令是索引查表，
+              喂 <code>"overtake the red car on the right"</code> 只会回退到 index 0</li>
+          <li>指令切换目前靠 <b>F10 / F11 人工热键</b></li>
+          <li>「自然语言 → 8 选 1」这个<b>语义判断槽位确实是空的</b>，
+              而它恰好是 Jev 的 <code>Choice</code> 形态 —— 全项目唯一形态匹配的口子</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="call red">
+      <span class="lb">But 空槽 ≠ 该填</span>
+      要用 Jev 填这个槽，得<b>先把场景写成文本</b>：遥测能给出"车速 25 m/s、前方曲率大、在赛道上"，
+      给不出"右侧有红色车"。而"直道→加速 / 大曲率→减速"这种映射，<b>一个 if-else 就够了</b>——
+      用云 API 换一个 dict 查表，性价比不成立。
+      <br>只有当项目未来真的引入 VLM 做场景描述，Jev 才可能成为其上的「语义裁决层」；
+      在此之前，它<b>没有输入来源</b>。
+    </div>
+  </section>
+
+  <!-- ============ 4 可行性 ============ -->
+  <section>
+    <h2>05 · Feasibility</h2>
+    <div class="h2sub">技术 / 工程 / 成本 / 可用性</div>
+
+    <h3>4.1 技术</h3>
+    <div class="tw">
+      <table>
+        <tr><th style="width:158px">维度</th><th>评估</th></tr>
+        <tr>
+          <td class="k">输入形态</td>
+          <td><b>不缺</b>。<code>index.csv</code> 每帧 34 列：speed / slip×4 / yaw / norm_line / gear / rpm /
+              accel×3 / vel×3 / pitch / roll …，再加模型输出（9 航点、wpspeed、slip）、YOLO 框、风险场各分量。
+              打包成 state JSON 完全喂得动。</td>
+        </tr>
+        <tr>
+          <td class="k">缺失的关键一环</td>
+          <td>第 4 点「车辆危险度」依赖像素，<b>Jev 拿不到</b>。要么先用本地 YOLO 转成结构化描述
+              （那就等于本地已做完，收益归零），要么放弃这层语义。</td>
+        </tr>
+        <tr>
+          <td class="k">控制形态错配</td>
+          <td>本项目输出是<b>连续</b> steer/throttle，Jev 只能判断<b>离散</b>动作集，
+              必须先离散化（保持 / 加速 / 减速 / 左修 / 右修）。HighwayEnv 最大的 bug 正是
+              "模型评估 target 25、代码执行 target 30"——连续量更细，这里更容易重蹈。</td>
+        </tr>
+        <tr>
+          <td class="k">相位差</td>
+          <td>300ms @ 30Hz = <b>9 帧</b>。必须把 <code>action_delay_s</code> 与 <code>horizon_s</code>
+              显式写进 state，并回填真实执行值，否则"决策"与"执行"根本不是同一件事。</td>
+        </tr>
+        <tr>
+          <td class="k">本地拖累</td>
+          <td>HighwayEnv 结论：本地渲染会把 API 任务挤到超时（他们最终把渲染降到 10fps）。
+              本项目 30Hz 主循环 + overlay + YOLO 已在吃 GPU，再加同步 HTTP 必掉帧。</td>
+        </tr>
+      </table>
+    </div>
+
+    <h3>4.2 工程</h3>
+    <div class="grid2">
+      <div class="card">
+        <h4>接入路径短</h4>
+        <ul>
+          <li>走 OpenRouter（已配置 <code>config.yaml</code> / <code>auth.json</code>）或直连 TypeSafe，
+              无需新增供应商</li>
+          <li><b>但 endpoint / 请求路径必须以官方文档为准</b>——本机无法核实，
+              探针因此做成可配置 + dry-run 不联网</li>
+          <li>按项目既有原则「新模块另起」，加 <code>jev_advisory_v6.py</code> 即可，
+              V3/V4 回归零影响</li>
+        </ul>
+      </div>
+      <div class="card bad">
+        <h4>与既有偏好正面冲突</h4>
+        <ul>
+          <li>本项目一贯走<b>本地化</b>路线（Ollama 本地推理、强调不依赖境外站点）</li>
+          <li>Jev <b>未开源、无本地权重</b>，只能云端调用，无法降级为本地推理</li>
+          <li>服务处于早期排队阶段，配额与稳定性待观察</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>4.3 成本</h3>
+    <p>
+      单次请求若约 1.5k tokens 输入 → <b>约 $0.00006</b>。回放 13 万帧的总成本可以忽略。
+      真正的成本不在钱，而在<b>工程复杂度与新的故障面</b>：HTTP 客户端、超时 / 重试 / 降级、
+      缓存、相位对齐，以及"网络不通时怎么办"的完整策略。
+    </p>
+  </section>
+
+  <!-- ============ 5 有效性 ============ -->
+  <section>
+    <h2>06 · Effectiveness</h2>
+    <div class="h2sub">逐场景有效性打分</div>
+    <div class="tw">
+      <table>
+        <tr><th>场景</th><th>现有方案</th><th>Jev 增量</th><th style="width:100px">判定</th></tr>
+        <tr><td class="k">30Hz 转向控制</td><td>端到端模型 6–8ms</td><td>无（不可接入）</td>
+            <td><span class="badge b-no">0 / 负</span></td></tr>
+        <tr><td class="k">刹车 / 减速决策</td><td>确定性规则 &lt;1ms</td><td>更慢、更不确定</td>
+            <td><span class="badge b-no">负收益</span></td></tr>
+        <tr><td class="k">候选轨迹择优</td><td>风险场 &lt;0.1ms，多分量加权</td><td>同形判断但 300ms 滞后</td>
+            <td><span class="badge b-no">负收益</span></td></tr>
+        <tr><td class="k">大弯偏航 / 刹车率高<br><span class="mut">（§44 / §50 记录的痛点）</span></td>
+            <td>推理期调参 + 重训</td><td><b>不命中</b>：根因是模型与评估语义，不是判断速度</td>
+            <td><span class="badge b-no">0</span></td></tr>
+        <tr><td class="k">数据质检（挑坏帧 / 丢帧段）</td><td>规则 + 人工</td><td>可批量 Choice / Score</td>
+            <td><span class="badge b-warn">中</span></td></tr>
+        <tr><td class="k">日志归因（误刹 / 偏航原因分类）</td><td>人工翻 CSV</td><td>批量分类，正中舒适区</td>
+            <td><span class="badge b-ok">中高</span></td></tr>
+        <tr><td class="k">VLA 指令路由</td><td>人工热键</td><td>8 选 1，形态匹配但低频</td>
+            <td><span class="badge b-warn">中</span></td></tr>
+      </table>
+    </div>
+
+    <div class="call red">
+      <span class="lb">Effectiveness · 控制环内</span>
+      <b>无效，且是负收益。</b>现有确定性安全层已用<b>低 3 个数量级</b>的延迟、零网络依赖
+      完成同形判断。把它换成云端判断模型，等于用更慢、更不确定的通用件替换更快的专用件——
+      正是 explainx 反驳文的第 4 条。
+    </div>
+    <div class="call green">
+      <span class="lb">Effectiveness · 离线侧</span>
+      <b>有效，但有限。</b>只有「日志归因」与「数据筛选」两条有实打实价值；
+      而这两条用规则 + 现有工具也能覆盖相当一部分。中文场景 Jev 尚未成熟，需用自有数据自测。
+    </div>
+  </section>
+
+  <!-- ============ 6 推荐方案 ============ -->
+  <section>
+    <h2>07 · Recommendation</h2>
+    <div class="h2sub">分级方案与明确的「不做」清单</div>
+    <div class="grid2">
+      <div class="card bad">
+        <h4>P0 · 明确不做 —— 控制环内调用 Jev</h4>
+        <ul>
+          <li>§5 的五条反驳对一个游戏内闭环<b>全部成立</b></li>
+          <li>30Hz 相位差 + 云端长尾 = 主动引入抖动源</li>
+          <li>若坚持要试，最低要求：只做<b>异步 advisory</b>，结果只写可视化面板，
+              <b>绝不写回 steer/throttle</b></li>
+        </ul>
+      </div>
+      <div class="card warn">
+        <h4>P1 · 值得做 —— 离线对照实验</h4>
+        <ul>
+          <li>用 <code>code-review/jev_probe.py</code> 回放数据集</li>
+          <li>让 Jev 对离散动作集做 <code>Noul</code> 风险判断</li>
+          <li>与风险场风险值对照，得一致率 / 误判率 / 延迟分布</li>
+          <li><b>这是唯一能回答"有效性"的方式</b>，且完全不碰控制环</li>
+        </ul>
+      </div>
+      <div class="card warn">
+        <h4>P2 · 可选 —— 慢路径 advisory（5Hz）</h4>
+        <ul>
+          <li>复用 V5 P0-2「Think 5Hz / Act 30Hz」既有框架，不新增架构概念</li>
+          <li>输出仅用于：面板提示、离线记录、与风险场做对照</li>
+        </ul>
+      </div>
+      <div class="card good">
+        <h4>P3 · 试点 —— 离线归因 / 筛选</h4>
+        <ul>
+          <li>对 <code>日志.txt</code>、<code>data/oa_reports/</code> 做批量归因分类</li>
+          <li>对 13 万帧做难例 / 坏帧打标</li>
+          <li>需用自有中文数据自测，不套用官方参数</li>
+        </ul>
+      </div>
+      <div class="card bad">
+        <h4>P4 · 形态最匹配、价值最低 —— 指令路由</h4>
+        <ul>
+          <li>把"自然语言 → 8 条指令"交给 Jev 的 <code>Choice</code>：形态确实严丝合缝</li>
+          <li>但场景描述得先由遥测拼成文本，而"直道→加速 / 大曲率→减速"<b>一个 if-else 就能覆盖</b></li>
+          <li>结论：<b>可以试，但不值得为它引入一个云端依赖</b></li>
+        </ul>
+      </div>
+    </div>
+    <div class="call">
+      <span class="lb">Explicitly Not Doing</span>
+      ① 用 Jev 替代 <code>SafetyFieldV4</code> 或 <code>safety_v3</code>；
+      ② 用 Jev 做车辆检测 / 场景理解（无视觉）；
+      ③ 把 Jev 输出当作安全关键路径的唯一把关；
+      ④ 用 Jev 替代或叠加到现有 VLA —— 语言侧无文本编码器，两者<b>不可互替</b>（见 04）。
+    </div>
+  </section>
+
+  <!-- ============ 7 实验与退出条件 ============ -->
+  <section>
+    <h2>08 · Experiment &amp; Exit Criteria</h2>
+    <div class="h2sub">离线对照实验：先证有效性，再谈接入</div>
+<pre><span class="c"># 0) 纯离线：只构造请求、不联网，检查状态字段与问题措辞</span>
+python code-review/jev_probe.py --dry-run --frames 200
+
+<span class="c"># 1) 连真实端点（endpoint / key 以官方文档为准）</span>
+python code-review/jev_probe.py --frames 200 \
+    --endpoint "https://&lt;按官方文档填写&gt;/..." \
+    --api-key "$JEV_API_KEY" \
+    --out data/jev_probe/round1.jsonl
+
+<span class="c"># 2) 分析延迟与答案分布</span>
+python code-review/jev_probe.py --analyze data/jev_probe/round1.jsonl</pre>
+
+    <h3>请求设计（对齐 HighwayEnv 的教训）</h3>
+    <pre>state.ego     : speed_mps, slip_max, yaw_rate(由 yaw 差分), norm_line, gear, rpm
+state.control : steer, throttle, brake   <span class="c"># 上一帧实际执行值</span>
+state.timing  : action_delay_s(实测 p50 往返), horizon_s(= delay + 0.5s)
+state.actions : IDLE / SLOWER / FASTER / LEFT / RIGHT   <span class="c"># 离散动作集，含目标值</span>
+questions     : risk_IDLE {type:noul, instructions:"…within timing.horizon_s…"}
+                risk_SLOWER {…}  risk_FASTER {…}  …</pre>
+    <p>
+      <b>硬要求</b>：<code>instructions</code> 必须写死时间视界与"保持当前目标 → 到点执行一次 → 保持"
+      的语义；日志必须记录"发给模型的 target 值"与"实际执行的 target 值"是否逐字一致
+      —— 那是 HighwayEnv 最大 bug 的根因。
+    </p>
+
+    <h3>评测指标与退出条件</h3>
+    <div class="tw">
+      <table>
+        <tr><th>指标</th><th style="width:150px">达标线</th><th style="width:230px">未达标动作</th></tr>
+        <tr><td class="k">与风险场风险排序一致率</td><td>≥ 80%</td><td>判定无增量 → <b>不引入</b></td></tr>
+        <tr><td class="k">高置信度（conf ≥ 0.8）子集一致率</td><td>≥ 90%</td><td>同上</td></tr>
+        <tr><td class="k">p95 往返延迟</td><td>≤ 600ms</td><td>只允许离线批处理，禁止在线</td></tr>
+        <tr><td class="k">请求成功率（含重试）</td><td>≥ 99%</td><td>判定网络不可用 → <b>不引入</b></td></tr>
+        <tr><td class="k">成本</td><td>单帧 &lt; $0.001</td><td>现已满足</td></tr>
+      </table>
+    </div>
+    <div class="call red">
+      <span class="lb">Expected Outcome</span>
+      预期实验会被"一致率不达标 + p95 超线"否决，最终<b>不动任何代码</b>。
+      这是可接受、且有价值的结论——它用 200 帧和一个下午，替我们排掉了一整条错误路线。
+    </div>
+  </section>
+
+  <!-- ============ 8 对比 ============ -->
+  <section>
+    <h2>09 · Better Places to Spend the Budget</h2>
+    <div class="h2sub">与现有 V5 路线的横向对比</div>
+    <div class="tw">
+      <table>
+        <tr><th>方向</th><th style="width:150px">命中痛点</th><th style="width:96px">需重训</th>
+            <th style="width:96px">可离线</th><th style="width:80px">优先级</th></tr>
+        <tr><td class="k">Jev 判断型引入（本提案）</td><td><span class="badge b-no">不命中</span></td>
+            <td>不需要</td><td>✗ 依赖云端</td><td>低</td></tr>
+        <tr><td class="k">V5 P0-2 快慢异步</td><td><span class="badge b-warn">部分</span></td>
+            <td>不需要</td><td>✓</td><td>高</td></tr>
+        <tr><td class="k">V5 P0-1 走廊世界模型 + 未来走廊评估</td>
+            <td><span class="badge b-ok">刹车率高 + 弯道偏航</span></td>
+            <td>需（自监督伪标签）</td><td>✓</td><td><b>最高</b></td></tr>
+        <tr><td class="k">§50 推理期调参继续</td><td><span class="badge b-ok">直接命中</span></td>
+            <td>不需要</td><td>✓</td><td>高</td></tr>
+      </table>
+    </div>
+    <p style="margin-top:14px">
+      把 Jev 的预算投到 <b>V5 P0-1 的走廊伪标签自监督</b>上，收益高一个数量级。
+    </p>
+  </section>
+
+  <div class="foot">
+    数据来源：TypeSafe AI / Jev 公开发布信息（2026-09-15）；HighwayEnv 驾驶实验（2026-09-18，第三方，Zenn 原文）；
+    explainx.ai「Jev for Self-Driving」分析（2026-09-17）。外部数字均属第三方或厂商公开口径，未在本机复现。<br>
+    项目内依据：<code>docs/plans/2026-08-14-v5-low-latency-design.md</code>、
+    <code>项目变更全记录.md</code> §44 / §46 / §50、
+    <code>forza-visionai-research/safety_field_v4.py</code>、<code>safety_v3.py</code>、<code>drive_v4.py</code>、
+    <code>data/dataset/index.csv</code>（34 列遥测）。
+  </div>
+
+</div>
+</body>
+</html>

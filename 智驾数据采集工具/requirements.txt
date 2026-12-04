@@ -1,0 +1,15 @@
+# Forza VisionAI 数据采集工具 - 运行依赖
+#
+# 采集端只需要这几个包，不需要 torch：
+#   numpy           : 数组与数值计算
+#   opencv-python   : 图像缩放与 JPEG 编解码
+#   windows-capture : 按窗口捕获游戏画面 (需要 Windows 10 1903+)
+#   Pillow          : 图形界面实时预览
+#
+# 注意：不要在这里改用 opencv-python-headless。windows-capture 自身依赖
+# opencv-python，两个包会提供同一个 cv2，同时安装会得到重复且可能冲突的
+# 安装结果（历史上很常见的踩坑点）。这里显式声明 opencv-python 即可。
+numpy>=1.24
+opencv-python>=4.8
+windows-capture>=1.5
+Pillow>=9.4

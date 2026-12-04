@@ -1,0 +1,50 @@
+# ===== Datasets & model weights (too large for GitHub) =====
+/data/
+
+# ===== Third-party clone (huge, has its own .git + LFS objects) =====
+/openpilot/
+
+# ===== Build artifacts, binaries & archives =====
+/tmp/
+*.zip
+*.7z
+*.rar
+/智驾数据采集工具/dist/
+/智驾数据采集工具/build_tools/
+/ascii_inside_chinese/_internal/
+/dist/
+/build/
+
+# ===== Python caches =====
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# ===== Virtual environments =====
+.venv/
+venv/
+env/
+
+# ===== Agent / IDE / editor metadata =====
+/.arts/
+/.codeartsdoer/
+/.dsh-balance-card/
+/.trae-html-share-packages/
+/.uploads/
+/.workbuddy/
+.idea/
+.vscode/
+*.lnk
+
+# ===== OS junk =====
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ===== Logs (keep the curated 日志.txt at root; ignore generated logs) =====
+*.log
