@@ -8,6 +8,9 @@
 > 变更记录。**数据集与训练权重不包含在本仓库中**（体积过大，请见文末说明）。
 
 <p align="center">
+  <a href="https://mindnext.cn"><img alt="MindNext 官网" src="assets/badges/mindnext.png" height="60"></a>
+</p>
+<p align="center">
   <a href="https://huggingface.co/LittleTech/forza-horizon-vision-autopilot"><img alt="Hugging Face Model" src="https://img.shields.io/badge/Hugging%20Face-Model-FFD21E?style=for-the-badge&labelColor=FFD21E&logo=huggingface&logoColor=black"></a>
   &nbsp;
   <a href="https://huggingface.co/datasets/LittleTech/forza-horizon-vision-autopilot-dataset"><img alt="Hugging Face Dataset" src="https://img.shields.io/badge/Hugging%20Face-Dataset-FFD21E?style=for-the-badge&labelColor=FFD21E&logo=huggingface&logoColor=black"></a>
