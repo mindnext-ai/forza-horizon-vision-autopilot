@@ -7,6 +7,17 @@
 > 本仓库是一个 **综合工程仓库**，汇总了该项目的源码、数据采集工具、设计文档、研究报告与
 > 变更记录。**数据集与训练权重不包含在本仓库中**（体积过大，请见文末说明）。
 
+<p align="center">
+  <a href="https://huggingface.co/LittleTech/forza-horizon-vision-autopilot"><img alt="Hugging Face Model" src="https://img.shields.io/badge/Hugging%20Face-Model-FFD21E?style=for-the-badge&labelColor=FFD21E&logo=huggingface&logoColor=black"></a>
+  &nbsp;
+  <a href="https://huggingface.co/datasets/LittleTech/forza-horizon-vision-autopilot-dataset"><img alt="Hugging Face Dataset" src="https://img.shields.io/badge/Hugging%20Face-Dataset-FFD21E?style=for-the-badge&labelColor=FFD21E&logo=huggingface&logoColor=black"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/mindnext-ai/forza-horizon-vision-autopilot"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-Code-181717?style=for-the-badge&labelColor=181717&logo=github&logoColor=white"></a>
+  &nbsp;
+  <a href="https://modelscope.cn/datasets/yuyuggg/ForzaHorizon6"><img alt="ModelScope" src="https://img.shields.io/badge/ModelScope-Dataset-624AFF?style=for-the-badge&labelColor=624AFF&logoColor=white"></a>
+</p>
+
 ---
 
 ## 目录结构
