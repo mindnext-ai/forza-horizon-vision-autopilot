@@ -52,6 +52,26 @@
 - **安全层**：`safety_field_v4.py`、`safety_v3.py`、`threat_gate_v4.py` 等构成安全场与威胁门控。
 - **可视化**：多窗口驾驶舱、VLA 多候选路径、置信度面板（`panels_v4.py`、`ui/dashboard.html`）。
 
+## 效果展示（数据集实拍画面）
+
+以下为数据集中的真实游戏画面——**单目前视视角，即模型的唯一输入**。共约 16 万帧，覆盖 FH5/FH6、
+白天/夜间/高速公路/郊野等场景。
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/screenshots/night-01.jpg" width="360"><br><sub>夜间赛道（车灯照明）</sub></td>
+    <td align="center"><img src="docs/images/screenshots/night-02.jpg" width="360"><br><sub>夜间弯道</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/screenshots/day-open-road.jpg" width="360"><br><sub>白天开放公路（对向车流）</sub></td>
+    <td align="center"><img src="docs/images/screenshots/day-highway-strongwind.jpg" width="360"><br><sub>高速公路（强风提示 · 车流）</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/screenshots/day-country.jpg" width="360"><br><sub>郊野公路</sub></td>
+    <td align="center"><img src="docs/images/screenshots/fh6-highway.jpg" width="360"><br><sub>《极限竞速：地平线 6》高速公路</sub></td>
+  </tr>
+</table>
+
 ## 环境
 
 - Python 3.10+，PyTorch(CUDA)，OpenCV（Windows 10/11）。
