@@ -91,6 +91,8 @@
 V4 多候选轨迹（灰）+ 最安全轨迹（绿）、**注意力热力图**（TURBO 伪彩，`--no-heatmap` 关闭）、
 安全风险场（世界模型 rollout 未来预判），以及 **SR 环视 / 深度(JET) / 可行驶区域** 面板（`panels_v4.py`）。
 
+<p align="center"><img src="docs/images/ui/panels-demo.png" width="820"><br><sub>面板样式示意（用合成数据渲染，非真实模型推理输出）</sub></p>
+
 ## 环境
 
 - Python 3.10+，PyTorch(CUDA)，OpenCV（Windows 10/11）。
