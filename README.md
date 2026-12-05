@@ -72,6 +72,25 @@
   </tr>
 </table>
 
+## 运行时可视化
+
+### 网页仪表盘（方向盘 / 预测轨迹 / 滑移预测）
+
+项目自带驾驶仪表盘 `ui/dashboard.html`，加 `?demo=1` 即可用合成数据离线预览（下图）：
+
+<p align="center"><img src="docs/images/ui/dashboard-demo.png" width="820"></p>
+
+- **转向**：方向盘（实际角度）+ 琥珀色指针（模型指令）+ 误差
+- **车辆俯视**：四轮随动转向、滑移（真值 / 预测）
+- **预测航点与速度剖面**：未来若干米的航点轨迹与逐点目标车速
+- **滑移预测**：t+0 / t+0.5s 预测 vs 真值曲线
+
+### 游戏内叠加层（Python `--overlay`）
+
+运行 `python drive_v4.py --overlay` 时，会在游戏画面上实时叠加：预测路径 / 蓝色引导线、
+V4 多候选轨迹（灰）+ 最安全轨迹（绿）、**注意力热力图**（TURBO 伪彩，`--no-heatmap` 关闭）、
+安全风险场（世界模型 rollout 未来预判），以及 **SR 环视 / 深度(JET) / 可行驶区域** 面板（`panels_v4.py`）。
+
 ## 环境
 
 - Python 3.10+，PyTorch(CUDA)，OpenCV（Windows 10/11）。
