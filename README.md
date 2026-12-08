@@ -7,6 +7,10 @@
 > 本仓库是一个 **综合工程仓库**，汇总了该项目的源码、数据采集工具、设计文档、研究报告与
 > 变更记录。**数据集与训练权重不包含在本仓库中**（体积过大，请见文末说明）。
 
+## 分支与合并全景
+
+![分支与合并全景](https://graph.mindnext.cn/graph/mindnext-ai/forza-horizon-vision-autopilot.svg)
+
 <p align="center">
   <a href="https://mindnext.cn"><img alt="MindNext 官网" src="assets/badges/mindnext-v3.png" height="28"></a>
 </p>
