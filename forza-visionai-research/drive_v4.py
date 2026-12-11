@@ -50,7 +50,7 @@ from attention_viz import (
 from detector_v3 import (
     CarDetector, box_color, danger_color, danger_heatmap, danger_score,
 )
-from vehicle_geometry import estimate_vehicles, load_camera
+from vehicle_geometry import estimate_vehicles, load_camera, validate_cam_calib
 from pixood_v4 import PixOODMonitor
 from threat_gate_v4 import ThreatGate
 
@@ -221,6 +221,8 @@ def parse_args():
                    help="同车道前方估算距离低于该值 -> 收油 (m)")
     p.add_argument("--threat-lat", type=float, default=2.6,
                    help="同车道横向窗口半宽 (m)")
+    p.add_argument("--allow-unsafe-pickle", action="store_true",
+                   help="允许对旧格式权重回退 weights_only=False（仅限可信本地权重）")
     return p.parse_args()
 
 
@@ -447,9 +449,22 @@ def resolve_safety_level(base_level: str, active_levels) -> str:
     return best
 
 
+def resolve_risk_color(safety_level_name: str, pipeline_level=0) -> tuple:
+    """根据最终仲裁后的安全级别返回叠加层 RGB 颜色（含纯米制威胁告警）。"""
+    if safety_level_name in ("OOD_ALERT", "THREAT_EMERGENCY",
+                             "CAR_EMERGENCY", "EMERGENCY"):
+        return (255, 0, 0)
+    if safety_level_name in ("V4_RISK", "THREAT_SLOW",
+                             "CAR_DANGER", "SLOW_DOWN"):
+        return (255, 140, 0)
+    if safety_level_name == "CORRECT":
+        return (255, 255, 0)
+    return risk_color(pipeline_level)
+
+
 def resolve_cam_calib(cam_save: str = "", cam_height=None, cam_back=None,
                       cam_pitch_deg=None, cam_fov_deg=None) -> dict:
-    """加载离线相机标定（--cam-save -> DEFAULT_CAM），仅用非 None 的 CLI 参数覆盖。"""
+    """加载离线相机标定（--cam-save -> DEFAULT_CAM），仅用非 None 的 CLI 参数覆盖并校验。"""
     cam = load_camera(cam_save)
     overrides = {
         "cam_height": cam_height,
@@ -460,7 +475,42 @@ def resolve_cam_calib(cam_save: str = "", cam_height=None, cam_back=None,
     for k, val in overrides.items():
         if val is not None:
             cam[k] = float(val)
-    return cam
+    return validate_cam_calib(cam, strict=True)
+
+
+def load_checkpoint_state_dict(ckpt_path: str, device="cpu",
+                               allow_unsafe_pickle: bool = False) -> dict:
+    """安全加载权重 state_dict：默认强制 weights_only=True，拒绝不安全 pickle 回退。"""
+    try:
+        sd = torch.load(ckpt_path, map_location=device, weights_only=True)
+    except Exception as exc:
+        if not allow_unsafe_pickle:
+            raise RuntimeError(
+                f"拒绝以非 weights_only 模式加载权重 {ckpt_path}；"
+                f"若确认文件来源可信，请显式传入 --allow-unsafe-pickle"
+            ) from exc
+        print(f"[警告] 已显式开启 --allow-unsafe-pickle，回退 weights_only=False 加载: {ckpt_path}")
+        sd = torch.load(ckpt_path, map_location=device, weights_only=False)
+    if isinstance(sd, dict) and "model_state_dict" in sd:
+        sd = sd["model_state_dict"]
+    if not isinstance(sd, dict):
+        raise RuntimeError(f"权重文件内容不是有效的 state_dict 字典: {ckpt_path}")
+    return sd
+
+
+def build_gradcam_isolated(model: DrivingNetV4, device):
+    """构建独立于主模型的 Grad-CAM 模型副本，避免反向/hook 污染主线程监视器。"""
+    cam_model = DrivingNetV4(
+        n_line_outputs=model.n_line_outputs,
+        frame_stack=model.frame_stack,
+        n_waypoints=model.n_waypoints,
+        n_slip_outputs=model.n_slip_outputs,
+        n_candidates=model.n_candidates,
+    ).to(device)
+    cam_model.ctrl_line_scale = model.ctrl_line_scale
+    cam_model.load_state_dict(model.state_dict())
+    cam_model.eval()
+    return cam_model, GradCAM(cam_model, cam_model.conv[7], head="line")
 
 
 def select_checkpoint(model_dir: str, model_file: str = None):
@@ -617,9 +667,19 @@ class TrajectoryOverlay:
                + color_bgr * a)
         return np.clip(out, 0, 255).astype(np.uint8)
 
+    _ADJ_LIMITS = {
+        "h": (0.5, 20.0),
+        "back": (0.0, 30.0),
+        "pitch_deg": (-60.0, 60.0),
+        "fov_deg": (10.0, 160.0),
+    }
+
     def _adj(self, attr, delta):
-        setattr(self, attr, getattr(self, attr) + delta)
         with self.state.lock:
+            val = float(getattr(self, attr)) + float(delta)
+            lo, hi = self._ADJ_LIMITS.get(attr, (-1e9, 1e9))
+            val = max(lo, min(hi, val))
+            setattr(self, attr, val)
             if self.state.cam_calib is None:
                 self.state.cam_calib = {}
             self.state.cam_calib.update({
@@ -628,20 +688,30 @@ class TrajectoryOverlay:
                 "cam_pitch_deg": float(self.pitch_deg),
                 "cam_fov_deg": float(self.fov_deg),
             })
-        print(f"overlay: h={self.h:.1f} pitch={self.pitch_deg:.1f} fov={self.fov_deg:.0f}")
+            h_now, pitch_now, fov_now = self.h, self.pitch_deg, self.fov_deg
+        print(f"overlay: h={h_now:.1f} pitch={pitch_now:.1f} fov={fov_now:.0f}")
 
     def _save(self):
         if not self.save_path:
             return
+        with self.state.lock:
+            payload = {
+                "cam_height": float(self.h),
+                "cam_back": float(self.back),
+                "cam_pitch_deg": float(self.pitch_deg),
+                "cam_fov_deg": float(self.fov_deg),
+            }
         with open(self.save_path, "w", encoding="utf-8") as f:
-            json.dump({
-                "cam_height": self.h, "cam_back": self.back,
-                "cam_pitch_deg": self.pitch_deg, "cam_fov_deg": self.fov_deg,
-            }, f, indent=2)
+            json.dump(payload, f, indent=2)
         print(f"相机参数已保存: {self.save_path}")
 
     def _project(self, pts, w, hgt):
-        f = (w / 2) / math.tan(math.radians(self.fov_deg) / 2)
+        if not math.isfinite(self.fov_deg) or not (0.0 < self.fov_deg < 180.0):
+            return []
+        tan_half = math.tan(math.radians(self.fov_deg) / 2)
+        if tan_half <= 1e-9:
+            return []
+        f = (w / 2) / tan_half
         cx, cy = w / 2, hgt / 2
         sin_t = math.sin(math.radians(self.pitch_deg))
         cos_t = math.cos(math.radians(self.pitch_deg))
@@ -887,23 +957,25 @@ def main():
         print(f"[提示] 目录中存在 *_best.pt，当前按最大 epoch 加载 {os.path.basename(ckpt_path)}"
               f"（可用 --model-file model_v4_best.pt 指定）")
     print(f"加载: {ckpt_path}")
-    try:
-        sd = torch.load(ckpt_path, map_location=device, weights_only=True)
-    except Exception:
-        sd = torch.load(ckpt_path, map_location=device, weights_only=False)
+    sd = load_checkpoint_state_dict(
+        ckpt_path, device=device,
+        allow_unsafe_pickle=args.allow_unsafe_pickle)
     is_v4_ckpt = any(k.startswith(
         ("vla_attn.", "candidate_head.", "world_model.", "token_proj."))
         for k in sd)
     is_v3_ckpt = any(k.startswith(("vla.", "cbam.")) for k in sd)
+    missing, unexpected = model.load_state_dict(sd, strict=False)
     if is_v4_ckpt:
-        missing, unexpected = model.load_state_dict(sd, strict=False)
         print(f"[V4] loaded V4 weights: missing {len(missing)} / extra {len(unexpected)}")
-    elif is_v3_ckpt:
-        res = model.load_original_weights(ckpt_path, device=device)
-        missing = res["missing"]
     else:
-        model.load_original_weights(ckpt_path, device=device)
-        missing = []
+        allowed_missing = ("cbam.", "vla.", "vla_attn.", "candidate_head.",
+                           "world_model.", "token_proj.")
+        bad_missing = [k for k in missing if not k.startswith(allowed_missing)]
+        kind = "V3" if is_v3_ckpt else "原版"
+        print(f"[V4] 加载{kind}权重: 命中 {len(sd) - len(unexpected)} 键 / "
+              f"缺失 {len(missing)} 键 / 多余 {len(unexpected)} 键")
+        if bad_missing or unexpected:
+            print(f"[V4] 警告: 非新增键缺失 {len(bad_missing)} 个 / 多余 {len(unexpected)} 个")
     if any(k.startswith("line_to_steer") for k in missing):
         model.ctrl_line_scale = 1.0
         import torch.nn as nn
@@ -1117,13 +1189,7 @@ def main():
 
     # ---- V3: 注意力热度图工作线程（独立模型副本，避免反向/hook 污染主线程 OOD 与辅助头）----
     if args.overlay and not args.no_heatmap:
-        cam_model = DrivingNetV4(
-            n_line_outputs=n_line_outputs, frame_stack=frame_stack,
-            n_waypoints=n_waypoints, n_slip_outputs=n_slip_outputs).to(device)
-        cam_model.ctrl_line_scale = model.ctrl_line_scale
-        cam_model.load_state_dict(model.state_dict())
-        cam_model.eval()
-        grad_cam = GradCAM(cam_model, cam_model.conv[7], head="line")
+        _cam_model, grad_cam = build_gradcam_isolated(model, device)
         heat_interval = 1.0 / max(1.0, args.heatmap_hz)
 
         def heatmap_loop():
@@ -1515,10 +1581,9 @@ def main():
                     state.blue_line = blue_pts
                     state.ood_score = ood_score
                     state.ood_alert = ood_fired
-                    state.risk_color = (
-                        danger_color(dscore)
-                        if (car_risk_name is not None or threat_level != "NONE")
-                        else risk_color(pres.safety_level if pipeline is not None else 0))
+                    state.risk_color = resolve_risk_color(
+                        safety_level_name,
+                        pres.safety_level if pipeline is not None else 0)
                     state.overlay_trajs = trajs_m
                     state.overlay_traj_idx = v4_traj_idx
                     state.traj_risk = v4_traj_risk

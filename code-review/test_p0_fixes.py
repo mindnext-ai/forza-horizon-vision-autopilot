@@ -6,9 +6,12 @@
 """
 
 import json
+import math
 import os
+import pickle
 import sys
 import tempfile
+import unittest.mock
 
 import numpy as np
 import torch
@@ -111,7 +114,7 @@ def test_p0_2_panels_ndarray():
 
 
 def test_p0_3_camera_and_fov():
-    print("[P0-3] 相机标定解析与水平 FOV 互逆")
+    print("[P0-3] 相机标定解析、校验、锁同步与水平 FOV 互逆")
     with tempfile.TemporaryDirectory() as td:
         cam_path = os.path.join(td, "overlay_cam.json")
         with open(cam_path, "w", encoding="utf-8") as f:
@@ -128,8 +131,31 @@ def test_p0_3_camera_and_fov():
               overridden["cam_height"] == 3.5 and overridden["cam_fov_deg"] == 80.0,
               f"got={overridden}")
 
-        # TrajectoryOverlay._project 与 vehicle_geometry.box_to_ground 数学互逆
+        bad_fov_raised = False
+        try:
+            drive_v4.resolve_cam_calib(cam_path, cam_fov_deg=0.0)
+        except ValueError:
+            bad_fov_raised = True
+        check("非法 CLI FOV=0 拒绝并抛 ValueError", bad_fov_raised)
+
+        bad_h_raised = False
+        try:
+            drive_v4.resolve_cam_calib(cam_path, cam_height=-1.0)
+        except ValueError:
+            bad_h_raised = True
+        check("非法 CLI height=-1 拒绝并抛 ValueError", bad_h_raised)
+
+        bad_json = os.path.join(td, "bad_cam.json")
+        with open(bad_json, "w", encoding="utf-8") as f:
+            json.dump({"cam_fov_deg": 0.0, "cam_height": -2.0}, f)
+        fb = drive_v4.load_camera(bad_json)
+        check("损坏/越界 JSON 安全回退默认值",
+              fb["cam_fov_deg"] == 75.0 and fb["cam_height"] == 2.8,
+              f"got={fb}")
+
+        # TrajectoryOverlay._project 与 vehicle_geometry.box_to_ground 数学互逆 + 独立 HFOV 校验
         ov = drive_v4.TrajectoryOverlay.__new__(drive_v4.TrajectoryOverlay)
+        ov.state = drive_v4.SharedState()
         ov.h = loaded["cam_height"]
         ov.back = loaded["cam_back"]
         ov.pitch_deg = loaded["cam_pitch_deg"]
@@ -137,19 +163,35 @@ def test_p0_3_camera_and_fov():
         pt_gt = (1.7, 18.5)
         px = ov._project([pt_gt], 320, 180)
         check("投影点有效", len(px) == 1)
+
+        f_h = (320.0 / 2.0) / math.tan(math.radians(68.0) / 2.0)
+        sin_t = math.sin(math.radians(10.0))
+        cos_t = math.cos(math.radians(10.0))
+        z_exp = 3.5 * sin_t + (18.5 + 7.0) * cos_t
+        y_exp = 3.5 * cos_t - (18.5 + 7.0) * sin_t
+        u_exp = 160.0 + f_h * 1.7 / z_exp
+        v_exp = 90.0 + f_h * y_exp / z_exp
+        hfov_err = float(np.hypot(px[0][0] - u_exp, px[0][1] - v_exp))
+        check("投影与独立水平 FOV 解析值误差 <1e-4px", hfov_err < 1e-4, f"err={hfov_err:.6e}")
+
         back_pt = box_to_ground(px[0][0], px[0][1], loaded, 320, 180)
         err = float(np.hypot(back_pt[0] - pt_gt[0], back_pt[1] - pt_gt[1]))
         check("投影与反投影往返互逆误差 <1e-4m", err < 1e-4, f"err={err:.6e}")
 
+        ov._adj("fov_deg", -100.0)
+        check("_adj 限幅并同步写入 state.cam_calib",
+              ov.fov_deg == 10.0 and ov.state.cam_calib["cam_fov_deg"] == 10.0,
+              f"fov={ov.fov_deg} state={ov.state.cam_calib}")
+
 
 def test_p0_4_gradcam_isolation():
-    print("[P0-4] Grad-CAM 与 PixOOD hook 隔离")
+    print("[P0-4] Grad-CAM 与 PixOOD hook 隔离（生产接线）")
+    torch.manual_seed(0)
     m_main = DrivingNetV4(n_line_outputs=3, frame_stack=3, n_waypoints=9, n_slip_outputs=6).eval()
-    m_cam = DrivingNetV4(n_line_outputs=3, frame_stack=3, n_waypoints=9, n_slip_outputs=6).eval()
-    m_cam.load_state_dict(m_main.state_dict())
-
     ood = PixOODMonitor(m_main, layer_idx=6)
-    grad_cam = GradCAM(m_cam, m_cam.conv[7], head="line")
+    m_cam, grad_cam = drive_v4.build_gradcam_isolated(m_main, torch.device("cpu"))
+    check("生产接线返回独立模型实例",
+          m_cam is not m_main and grad_cam.model is m_cam)
 
     x_main = torch.zeros(1, 9, 180, 320)
     s_main = torch.zeros(1, 3)
@@ -157,15 +199,24 @@ def test_p0_4_gradcam_isolation():
         m_main(x_main, s_main)
     feat_before = ood._feat.clone()
 
-    x_cam = torch.ones(1, 9, 180, 320)
-    heat = grad_cam.heatmap(x_cam, s_main)
-    check("Grad-CAM 产出有效热度图", heat.shape == (180, 320))
+    x_cam = torch.randn(1, 9, 180, 320)
+    s_cam = torch.tensor([[0.3, 0.1, 0.2]])
+    heat = grad_cam.heatmap(x_cam, s_cam)
+    heat_span = float(heat.max() - heat.min()) if heat.size else 0.0
+    check("Grad-CAM 产出有限且非全零热度图",
+          heat.shape == (180, 320) and bool(np.all(np.isfinite(heat))) and heat_span > 1e-3,
+          f"shape={heat.shape} span={heat_span:.4e}")
     check("独立 cam_model 不污染主模型 PixOOD hook",
           bool(torch.equal(ood._feat, feat_before)))
 
 
+class _UntrustedPayload:
+    def __reduce__(self):
+        return (os.getpid, ())
+
+
 def test_p0_5_select_checkpoint():
-    print("[P0-5] 权重自动选择容错")
+    print("[P0-5] 权重自动选择容错与安全反序列化")
     with tempfile.TemporaryDirectory() as td:
         for fn in ("model_v4_1.pt", "model_v4_12.pt", "model_v4_best.pt", "model_v4_stopped.pt"):
             open(os.path.join(td, fn), "wb").close()
@@ -181,22 +232,49 @@ def test_p0_5_select_checkpoint():
               ckpt is not None and os.path.basename(ckpt) == "model_v4_best.pt" and not hint,
               f"ckpt={ckpt} hint={hint}")
 
+    with tempfile.TemporaryDirectory() as td:
+        evil_pt = os.path.join(td, "model_v4_best.pt")
+        with open(evil_pt, "wb") as f:
+            pickle.dump(_UntrustedPayload(), f)
+        blocked = False
+        try:
+            drive_v4.load_checkpoint_state_dict(evil_pt, allow_unsafe_pickle=False)
+        except RuntimeError:
+            blocked = True
+        check("默认禁止非 weights_only 不安全 pickle 加载", blocked)
+
+        safe_pt = os.path.join(td, "model_v4_1.pt")
+        torch.save({"w": torch.tensor([1.0])}, safe_pt)
+        sd = drive_v4.load_checkpoint_state_dict(safe_pt, allow_unsafe_pickle=False)
+        check("标准 weights_only state_dict 正常加载", "w" in sd)
+
 
 def test_p0_6_safety_arbitration_and_threat_cache():
-    print("[P0-6] 安全层级仲裁与单目测距复用")
+    print("[P0-6] 安全层级仲裁、走廊配色与单目测距缓存复用")
     lv1 = drive_v4.resolve_safety_level("NONE", ["OOD_ALERT", "THREAT_SLOW"])
     check("THREAT_SLOW 不覆盖 OOD_ALERT", lv1 == "OOD_ALERT", f"got={lv1}")
     lv2 = drive_v4.resolve_safety_level("SLOW_DOWN", ["V4_RISK", "THREAT_EMERGENCY"])
     check("高优先级 THREAT_EMERGENCY 胜出", lv2 == "THREAT_EMERGENCY", f"got={lv2}")
+
+    check("纯米制 THREAT_EMERGENCY 着色为红而非绿",
+          drive_v4.resolve_risk_color("THREAT_EMERGENCY", 0) == (255, 0, 0))
+    check("纯米制 THREAT_SLOW 着色为橙",
+          drive_v4.resolve_risk_color("THREAT_SLOW", 0) == (255, 140, 0))
+    check("无告警保持绿色",
+          drive_v4.resolve_risk_color("NONE", 0) == (0, 255, 0))
 
     cam = dict(drive_v4.load_camera(""))
     boxes = [(130.0, 75.0, 190.0, 110.0, 0.9, "car")]
     tg = ThreatGate()
     res_direct, _ = tg.evaluate(boxes, cam)
     est = estimate_vehicles(boxes, cam)
-    res_cached, _ = tg.evaluate(boxes, cam, vehicles=est)
-    check("ThreatGate 复用 vehicles 与直接调用一致", res_direct == res_cached,
-          f"{res_direct} vs {res_cached}")
+    with unittest.mock.patch(
+        "threat_gate_v4.estimate_vehicles",
+        side_effect=AssertionError("estimate_vehicles should not be called"),
+    ):
+        res_cached, _ = tg.evaluate(boxes, cam, vehicles=est)
+    check("ThreatGate 复用 vehicles 且不重复调用 estimate_vehicles",
+          res_direct == res_cached, f"{res_direct} vs {res_cached}")
 
 
 def main():
