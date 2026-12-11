@@ -12,8 +12,11 @@
   - 控制层只执行最安全轨迹；全部超阈值 -> 减速/刹车。
 """
 
+import copy
+import threading
+import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -235,3 +238,126 @@ class SafetyFieldV4:
             "danger": max_risk >= cfg.brake_risk_threshold,
             "t_danger": t_danger,
         }
+
+
+class _RolloutModel:
+    """AsyncRolloutWorker 专用的轻量模型壳：仅拷贝 candidate_head 与 world_model，
+    完全脱离主模型 conv 上的 forward hooks。"""
+
+    def __init__(self, model, device):
+        self.candidate_head = copy.deepcopy(model.candidate_head).to(device).eval()
+        self.world_model = copy.deepcopy(model.world_model).to(device).eval()
+        for p in self.candidate_head.parameters():
+            p.requires_grad_(False)
+        for p in self.world_model.parameters():
+            p.requires_grad_(False)
+
+
+class AsyncRolloutWorker:
+    """快慢异步解耦的世界模型 rollout 后台工作线程（5~10Hz 慢路径）。
+
+    主控制环（30Hz）通过 submit() 投递最新单帧潜特征与动作（只保留最新一帧，不积压），
+    并通过 get_latest() 非阻塞读取最新预判风险；超过 max_age_s 未更新自动衰减为 0。
+    """
+
+    def __init__(self, safety_field: SafetyFieldV4, model, device,
+                 hz: float = 10.0, steps: int = 5,
+                 traj_scale: float = 50.0, max_age_s: float = 0.5):
+        self.safety_field = safety_field
+        self._rm = _RolloutModel(model, device)
+        self.hz = max(1.0, float(hz))
+        self.steps = max(0, int(steps))
+        self.traj_scale = float(traj_scale)
+        self.max_age_s = max(0.05, float(max_age_s))
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._pending = None
+        self._latest = {
+            "max_risk": 0.0, "t_danger": -1,
+            "ts": 0.0, "latency_ms": 0.0, "runs": 0,
+        }
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self):
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout: float = 2.0) -> bool:
+        self._stop.set()
+        self._wake.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=timeout)
+            if self._thread.is_alive():
+                print(f"[V4] 警告: 异步 rollout 线程在 {timeout:.1f}s 内未退出")
+                return False
+        return True
+
+    def submit(self, z0: torch.Tensor, action: torch.Tensor, state: torch.Tensor,
+               speed: float, danger_score: float = 0.0,
+               lang_emb: Optional[torch.Tensor] = None,
+               submit_ts: Optional[float] = None):
+        if self.steps <= 0:
+            return
+        ts_in = time.monotonic() if submit_ts is None else float(submit_ts)
+        job = (
+            z0.detach(),
+            action.detach(),
+            state.detach(),
+            float(speed),
+            float(danger_score),
+            lang_emb.detach() if lang_emb is not None else None,
+            ts_in,
+        )
+        with self._lock:
+            self._pending = job
+        self._wake.set()
+
+    def get_latest(self, now: Optional[float] = None) -> Tuple[float, int, bool]:
+        now_ts = time.monotonic() if now is None else float(now)
+        with self._lock:
+            ts = self._latest["ts"]
+            if ts <= 0.0 or (now_ts - ts) > self.max_age_s:
+                return 0.0, -1, True
+            return float(self._latest["max_risk"]), int(self._latest["t_danger"]), False
+
+    def stats(self) -> Dict:
+        with self._lock:
+            return dict(self._latest)
+
+    def _loop(self):
+        interval = 1.0 / self.hz
+        while not self._stop.is_set():
+            self._wake.wait(timeout=0.1)
+            if self._stop.is_set():
+                break
+            with self._lock:
+                job = self._pending
+                self._pending = None
+                self._wake.clear()
+            if job is None:
+                continue
+            z0, action, state, speed, danger_score, lang_emb, ts_in = job
+            t0 = time.perf_counter()
+            try:
+                rr = self.safety_field.rollout_risk(
+                    self._rm, z0, action, state, speed,
+                    traj_scale=self.traj_scale, danger_score=danger_score,
+                    steps=self.steps, lang_emb=lang_emb)
+                dt_ms = (time.perf_counter() - t0) * 1000.0
+                with self._lock:
+                    self._latest = {
+                        "max_risk": float(rr["max_risk"]),
+                        "t_danger": int(rr.get("t_danger", -1)),
+                        "ts": ts_in,
+                        "latency_ms": round(dt_ms, 3),
+                        "runs": int(self._latest["runs"]) + 1,
+                    }
+            except Exception as e:
+                print(f"[V4] 异步 rollout 失败: {e}")
+            rem = interval - (time.perf_counter() - t0)
+            if rem > 0:
+                self._stop.wait(rem)

@@ -47,6 +47,15 @@ HOLE_Y0, HOLE_Y1 = 0.26, 0.74
 CARD_W, CARD_H = 0.235, 0.315
 MARGIN = 0.012
 
+# 预计算深度面板静态 JET 色标（避免每帧在渲染中调用 60 次 applyColorMap）
+_DEPTH_COLORBAR = np.broadcast_to(
+    cv2.applyColorMap(
+        np.linspace(0, 255, 60, dtype=np.uint8).reshape(1, 60),
+        cv2.COLORMAP_JET,
+    ),
+    (10, 60, 3),
+).copy()
+
 
 def slot_rect(key, W, H):
     """槽位 → (x, y, w, h) 像素矩形，保证与中央空位不相交。"""
@@ -186,12 +195,8 @@ def render_depth(invdepth, W=292, H=158):
     img = cv2.applyColorMap(cv2.resize(a8, (W, H),
                                        interpolation=cv2.INTER_LINEAR),
                             cv2.COLORMAP_JET)
-    # 近→远色标
-    bar = np.zeros((10, 60, 3), np.uint8)
-    for i in range(60):
-        bar[:, i] = cv2.applyColorMap(np.array([[int(i / 59 * 255)]], np.uint8),
-                                      cv2.COLORMAP_JET)[0, 0]
-    img[H - 16: H - 6, W - 70: W - 10] = bar
+    # 近→远色标（使用预计算静态常量）
+    img[H - 16: H - 6, W - 70: W - 10] = _DEPTH_COLORBAR
     cv2.putText(img, "near", (W - 70, H - 18),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.3, (255, 255, 255), 1, cv2.LINE_AA)
     cv2.putText(img, "far", (W - 26, H - 18),

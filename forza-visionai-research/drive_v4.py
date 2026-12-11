@@ -42,7 +42,7 @@ from windows_capture import Frame, InternalCaptureControl, WindowsCapture
 from model_v4 import DrivingNetV4
 from pipeline_v3 import DrivingPipelineV3, PipelineConfig
 from safety_v3 import BlueLineConfig
-from safety_field_v4 import SafetyFieldV4, SafetyFieldConfig
+from safety_field_v4 import SafetyFieldV4, SafetyFieldConfig, AsyncRolloutWorker
 from vla_v3 import DRIVING_COMMANDS, N_DEFAULT_COMMANDS, command_index
 from attention_viz import (
     GradCAM, colorize_heatmap, detect_blue_line, lane_corridor, risk_color,
@@ -193,6 +193,10 @@ def parse_args():
                    help="V4 刹车迟滞：风险回落到阈值-迟滞后才解除刹车，防抖")
     p.add_argument("--v4-min-brake-speed", type=float, default=5.0,
                    help="低于该速度不触发 V4 风险刹车（避免低速频繁顿挫）")
+    p.add_argument("--sync-rollout", action="store_true",
+                   help="关闭异步快慢解耦，退回主环同步执行世界模型 rollout")
+    p.add_argument("--rollout-max-age", type=float, default=0.5,
+                   help="异步 rollout 结果超时归零阈值 (s)")
     # ---- P0: PixOOD 分布外检测安全层 ----
     p.add_argument("--no-pixood", action="store_true",
                    help="关闭 PixOOD 分布外(OOD)检测安全层")
@@ -223,6 +227,15 @@ def parse_args():
                    help="同车道横向窗口半宽 (m)")
     p.add_argument("--allow-unsafe-pickle", action="store_true",
                    help="允许对旧格式权重回退 weights_only=False（仅限可信本地权重）")
+    # ---- P1-2: 深度头融合威胁闸门 ----
+    p.add_argument("--no-depth-gate", action="store_true",
+                   help="关闭 DepthHead 与 ThreatGate 的距离融合")
+    p.add_argument("--depth-weights", default="../data/models/run_depth/depth_head.pt",
+                   help="DepthHead 权重路径")
+    p.add_argument("--drivable-weights", default="../data/models/run_drivable/drivable_head.pt",
+                   help="DrivableHead 权重路径")
+    p.add_argument("--depth-gate-weight", type=float, default=0.35,
+                   help="深度头测距在 ThreatGate 融合中的权重 (0~1)")
     return p.parse_args()
 
 
@@ -406,6 +419,7 @@ class SharedState:
         self.heatmap_on = True
         self.danger_map = None
         self.danger_boxes = []
+        self.danger_boxes_ts = 0.0
         self.danger_score = 0.0
         self.car_detect_on = True
         self.overlay_trajs = None
@@ -447,6 +461,23 @@ def resolve_safety_level(base_level: str, active_levels) -> str:
             best = lv
             best_pri = pri
     return best
+
+
+def match_depth_for_timestamp(depth_history, target_ts: float,
+                              max_skew_s: float = 0.05):
+    """从 (ts, invdepth) 历史队列中匹配与 target_ts 最接近的深度图；偏差超阈值返回 None。"""
+    if not depth_history or target_ts <= 0.0:
+        return None
+    best_dt = float("inf")
+    best_map = None
+    for ts, dmap in depth_history:
+        dt = abs(float(ts) - float(target_ts))
+        if dt < best_dt:
+            best_dt = dt
+            best_map = dmap
+    if best_map is None or best_dt > max_skew_s:
+        return None
+    return best_map
 
 
 def resolve_risk_color(safety_level_name: str, pipeline_level=0) -> tuple:
@@ -739,10 +770,21 @@ class TrajectoryOverlay:
             return
         print(f"[V3] 叠加层窗口已创建 (hwnd={hwnd_tk})")
 
+        try:
+            from panels_v4 import build_snap_panels, draw_panels
+        except Exception:
+            build_snap_panels = draw_panels = None
+        cached_hwnd = [None]
+        user32 = ctypes.windll.user32
+
         def tick():
-            hwnd = _find_game_hwnd(self.window_name)
+            hwnd = cached_hwnd[0]
+            if not hwnd or not user32.IsWindow(hwnd):
+                hwnd = _find_game_hwnd(self.window_name)
+                cached_hwnd[0] = hwnd
             rect = _game_client_rect(hwnd) if hwnd else None
             if rect is None:
+                cached_hwnd[0] = None
                 time.sleep(0.2)
                 return
             x, y, w, hgt = rect
@@ -875,9 +917,10 @@ class TrajectoryOverlay:
             bgra = cv2.resize(bgra, (w, hgt), interpolation=cv2.INTER_LINEAR)
 
             # 6) 多画面面板（按启用模块动态布局；中央空位留给游戏画面）
-            if self.panel_cfg is not None and not self.panel_cfg.get("no_panels"):
+            if (self.panel_cfg is not None
+                    and not self.panel_cfg.get("no_panels")
+                    and build_snap_panels is not None):
                 try:
-                    from panels_v4 import build_snap_panels, draw_panels
                     snap = {
                         "overlay_wps": wps, "overlay_trajs": cands,
                         "overlay_traj_idx": traj_idx, "cars_est": cars_est,
@@ -894,11 +937,14 @@ class TrajectoryOverlay:
             show_overlay(hwnd_tk, bgra, x, y, w, hgt)
 
         while True:
+            t0 = time.perf_counter()
             try:
                 tick()
             except Exception as e:
                 print(f"[V3] 叠加层错误: {e}")
-            time.sleep(1 / 30)
+            rem = (1.0 / 30.0) - (time.perf_counter() - t0)
+            if rem > 0:
+                time.sleep(rem)
 
 
 def main():
@@ -1033,40 +1079,76 @@ def main():
 
     # ---- V4: 安全风险场（候选轨迹选择 + 世界模型 rollout）----
     v4_safety = None
+    rollout_worker = None
     if not args.no_v4_safety:
         v4_safety = SafetyFieldV4(SafetyFieldConfig(
             max_lat_accel=args.v4_max_lat_accel,
             brake_risk_threshold=args.v4_brake_threshold,
         ))
-        print(f"[V4] 安全风险场已启用 (K=8 候选轨迹 + 世界模型 "
-              f"{args.v4_rollout_steps} 步 rollout @ {args.v4_rollout_hz}Hz)")
+        if not args.sync_rollout and args.v4_rollout_steps > 0:
+            try:
+                rollout_worker = AsyncRolloutWorker(
+                    v4_safety, model, device,
+                    hz=args.v4_rollout_hz,
+                    steps=args.v4_rollout_steps,
+                    traj_scale=wp_divisor,
+                    max_age_s=args.rollout_max_age)
+                rollout_worker.start()
+                print(f"[V4] 安全风险场已启用 (K=8 候选轨迹 + 异步世界模型 "
+                      f"{args.v4_rollout_steps} 步 rollout @ {args.v4_rollout_hz}Hz)")
+            except Exception as e:
+                rollout_worker = None
+                print(f"[V4] 警告: 异步 rollout 初始化失败 ({e})，已降级为同步 rollout")
+        else:
+            print(f"[V4] 安全风险场已启用 (K=8 候选轨迹 + 同步世界模型 "
+                  f"{args.v4_rollout_steps} 步 rollout @ {args.v4_rollout_hz}Hz)")
     else:
         print("[V4] --no-v4-safety: 安全风险场已关闭")
 
-    # ---- P1b: 米制威胁闸门 ----
-    threat_gate = None
-    if not args.no_threat_gate:
-        threat_gate = ThreatGate(brake_dist=args.threat_brake_dist,
-                                 slow_dist=args.threat_slow_dist,
-                                 lat_window=args.threat_lat)
-        print(f"[P1b] 威胁闸门: EMERGENCY<{args.threat_brake_dist}m / "
-              f"SLOW<{args.threat_slow_dist}m / 同车道±{args.threat_lat}m")
-
-    # ---- 多画面面板：辅助头挂载 + 启用判定 ----
+    # ---- 辅助头挂载（解耦：深度闸门无需 --overlay 也可启用；面板仅在 --overlay 时启用）----
     aux_vis = None
     panel_cfg = None
     enabled_panels = []
-    if args.overlay and not args.no_panels:
+    want_panels = bool(args.overlay and not args.no_panels)
+    want_depth_gate = (not args.no_threat_gate) and (not args.no_depth_gate)
+    if want_depth_gate and (
+            not math.isfinite(args.depth_gate_weight)
+            or not (0.0 <= args.depth_gate_weight <= 1.0)):
+        raise ValueError(
+            f"--depth-gate-weight 须在 [0.0, 1.0] 内，收到: {args.depth_gate_weight!r}")
+    need_depth = (want_panels or want_depth_gate) and not args.no_aux
+    need_drivable = want_panels and not args.no_aux
+    if need_depth or need_drivable:
+        try:
+            from panels_v4 import AuxVis
+            aux_vis = AuxVis(
+                model, device,
+                args.depth_weights if need_depth else None,
+                args.drivable_weights if need_drivable else None)
+        except Exception as e:
+            print(f"[面板] 辅助头初始化失败: {e}")
+
+    # ---- P1b + P1-2: 米制威胁闸门（地平面反投影 + 深度头融合）----
+    threat_gate = None
+    if not args.no_threat_gate:
+        depth_w = 0.0 if args.no_depth_gate else args.depth_gate_weight
+        depth_ready = bool(aux_vis and aux_vis.depth_ready)
+        if not args.no_depth_gate and not depth_ready:
+            print(f"[P1b] 警告: 未加载到深度头权重 ({args.depth_weights})，"
+                  f"威胁闸门已降级为纯几何反投影")
+            depth_w = 0.0
+        threat_gate = ThreatGate(brake_dist=args.threat_brake_dist,
+                                 slow_dist=args.threat_slow_dist,
+                                 lat_window=args.threat_lat,
+                                 depth_weight=depth_w)
+        depth_status = (f"深度融合已就绪 (weight={depth_w:.2f})"
+                        if (depth_w > 0.0 and depth_ready)
+                        else "纯几何反投影")
+        print(f"[P1b] 威胁闸门: EMERGENCY<{args.threat_brake_dist}m / "
+              f"SLOW<{args.threat_slow_dist}m / 同车道±{args.threat_lat}m ({depth_status})")
+    if want_panels:
         panel_cfg = {"panels": args.panels, "no_panels": args.no_panels,
                      "no_sr": args.no_sr, "no_heatmap": args.no_heatmap}
-        if not args.no_aux:
-            try:
-                from panels_v4 import AuxVis
-                aux_vis = AuxVis(model, device,
-                                 "../data/models/run_depth/depth_head.pt",
-                                 "../data/models/run_drivable/drivable_head.pt")
-            except Exception as e:
-                print(f"[面板] 辅助头初始化失败: {e}")
         try:
             from panels_v4 import resolve_enabled
             enabled_panels = resolve_enabled(
@@ -1249,12 +1331,14 @@ def main():
                     on = state.car_detect_on
                 if on and snaps and tele.get("is_race_on"):
                     try:
-                        boxes = detector.detect(snaps[-1][1])
+                        frame_ts, frame_bgr = snaps[-1]
+                        boxes = detector.detect(frame_bgr)
                         dmap = danger_heatmap(
                             180, 320, boxes, blur=args.danger_blur)
                         dscore = danger_score(boxes, h=180)
                         with state.lock:
                             state.danger_boxes = boxes
+                            state.danger_boxes_ts = float(frame_ts)
                             state.danger_map = dmap
                             state.danger_score = dscore
                     except Exception as e:
@@ -1270,6 +1354,7 @@ def main():
         print("[V3] 车辆检测未启用 (缺少 ultralytics/yolov8n.pt 或 --no-car-detect)")
 
     min_interval = 1.0 / args.control_hz
+    depth_history = deque(maxlen=12)
     rollout_risk = 0.0
     rollout_t_danger = -1
     v4_brake_on = False
@@ -1363,6 +1448,8 @@ def main():
                 if aux_vis is not None and (aux_vis.depth_ready
                                             or aux_vis.drivable_ready):
                     aux_vis.compute()
+                    if aux_vis.depth_ready and aux_vis.depth_bgr is not None:
+                        depth_history.append((float(t_newest), aux_vis.depth_bgr))
                     with state.lock:
                         state.last_frame_bgr = frames_snapshot[-1][1] \
                             if frames_snapshot else None
@@ -1425,6 +1512,7 @@ def main():
                 with state.lock:
                     dscore = state.danger_score
                     boxes_now = list(state.danger_boxes)
+                    boxes_ts = float(state.danger_boxes_ts)
                     cam_now = dict(state.cam_calib) if state.cam_calib else cam_calib
                 n_cars = len(boxes_now)
                 est_vehicles = []
@@ -1448,16 +1536,27 @@ def main():
                         throttle = min(throttle, 0.0)
                         car_risk_name = "CAR_DANGER"
 
-                # ---- P1b: 米制威胁闸门（估算距离 -> 确定性规则）----
+                # ---- P1b + P1-2: 米制威胁闸门（地平面反投影 + 深度头融合）----
                 threat_level = "NONE"
                 threat_fwd = -1.0
                 threat_lat = 0.0
+                threat_fwd_depth = -1.0
+                threat_fwd_source = "none"
                 if threat_gate is not None:
+                    invdepth_now = (
+                        match_depth_for_timestamp(depth_history, boxes_ts, max_skew_s=0.05)
+                        if (aux_vis is not None and aux_vis.depth_ready
+                            and not args.no_depth_gate)
+                        else None
+                    )
                     threat, _nearest = threat_gate.evaluate(
-                        boxes_now, cam_now, vehicles=est_vehicles)
+                        boxes_now, cam_now,
+                        vehicles=est_vehicles, invdepth=invdepth_now)
                     threat_level = threat["level"]
                     threat_fwd = threat["fwd"]
                     threat_lat = threat["lat"]
+                    threat_fwd_depth = threat.get("fwd_depth", -1.0)
+                    threat_fwd_source = threat.get("fwd_source", "none")
                     if threat_level == "EMERGENCY":
                         throttle = min(throttle, -0.7)
                     elif threat_level == "SLOW":
@@ -1470,7 +1569,13 @@ def main():
                 v4_risks = None
                 v4_intervened = False
                 if v4_safety is not None and trajs_m is not None:
-                    if loop_count % max(1, int(round(
+                    if rollout_worker is not None:
+                        rollout_worker.submit(
+                            aux["fc1"], action_t, state_t, speed,
+                            danger_score=dscore, lang_emb=lang_emb)
+                        rollout_risk, rollout_t_danger, _stale = \
+                            rollout_worker.get_latest()
+                    elif loop_count % max(1, int(round(
                             30.0 / max(1.0, args.v4_rollout_hz)))) == 0:
                         try:
                             rr = v4_safety.rollout_risk(
@@ -1576,7 +1681,7 @@ def main():
                         f"threat_fwd={threat_fwd:.1f}m lat={threat_lat:.1f}m")
                 safety_level_name = resolve_safety_level(
                     safety_level_name, active_levels)
-                blue_pts = detect_blue_line(frames_snapshot[-1][1])
+                blue_pts = detect_blue_line(frames_snapshot[-1][1]) if args.overlay else None
                 with state.lock:
                     state.blue_line = blue_pts
                     state.ood_score = ood_score
@@ -1659,6 +1764,8 @@ def main():
                         "threat_fwd": round(threat_fwd, 2),
                         "threat_lat": round(threat_lat, 2),
                         "threat_level": threat_level,
+                        "threat_fwd_depth": round(threat_fwd_depth, 2),
+                        "threat_fwd_source": threat_fwd_source,
                     }
 
                 with state.lock:
@@ -1707,6 +1814,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if rollout_worker is not None:
+            rollout_worker.stop(timeout=2.0)
         gamepad.reset()
         gamepad.update()
         capture_control.stop()
