@@ -106,7 +106,9 @@ class DrivingPipelineV3:
         reasons: List[str] = []
         interventions: Dict = {}
         if self.safety is not None:
-            sres = self.safety.check(pred, state, timestamp)
+            sres = self.safety.check(
+                pred, state, timestamp,
+                steer_in=blue_steer, throttle_in=gain_throttle)
             safe_steer, safe_throttle = sres.steer, sres.throttle
             level, reasons, interventions = sres.level, sres.reasons, sres.interventions
 

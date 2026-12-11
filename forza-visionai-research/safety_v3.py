@@ -241,12 +241,15 @@ class SafetyCheckerV3:
         }
 
     def check(self, pred: np.ndarray, state: dict,
-              timestamp: Optional[float] = None) -> SafetyResult:
+              timestamp: Optional[float] = None,
+              steer_in: Optional[float] = None,
+              throttle_in: Optional[float] = None) -> SafetyResult:
         """执行安全检查，返回修正后的控制指令与干预信息。"""
         if timestamp is None:
             timestamp = time.time()
         p = self._parse(pred, state)
-        steer, throttle = p["steer"], p["throttle"]
+        steer = _finite(steer_in) if steer_in is not None else p["steer"]
+        throttle = _finite(throttle_in) if throttle_in is not None else p["throttle"]
         speed = _finite(state.get("speed", 0.0))
         slip_front = _finite(np.clip(state.get("slip_front", 0.0), 0.0, self.cfg.slip_clip))
         slip_rear = _finite(np.clip(state.get("slip_rear", 0.0), 0.0, self.cfg.slip_clip))

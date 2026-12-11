@@ -127,7 +127,8 @@ def render_sr(snapshot, W=292, H=158):
     # 候选轨迹（灰）+ 选中（绿）
     cands = snapshot.get("overlay_trajs")
     idx = snapshot.get("overlay_traj_idx", -1)
-    if cands:
+    has_cands = cands is not None and len(cands) > 0
+    if has_cands:
         for ci, traj in enumerate(cands):
             pts = [P(float(t[0]), float(t[1])) for t in traj]
             col = (0, 255, 120) if ci == int(idx) else (120, 120, 120)
@@ -136,12 +137,14 @@ def render_sr(snapshot, W=292, H=158):
                               2 if ci == int(idx) else 1, cv2.LINE_AA)
     # 预测航点路径（亮绿）
     wps = snapshot.get("overlay_wps")
-    if wps:
+    has_wps = wps is not None and len(wps) > 0
+    if has_wps:
         pts = [P(float(t[0]), float(t[1])) for t in wps]
         if len(pts) >= 2:
             cv2.polylines(img, [np.array(pts)], False, (85, 255, 0), 2, cv2.LINE_AA)
     # 他车测距点（单目反投影）
-    for v in snapshot.get("cars_est", []) or []:
+    cars = snapshot.get("cars_est")
+    for v in (cars if cars is not None else ()):
         lat, fwd = float(v.get("lat", 0)), float(v.get("fwd", 0))
         if fwd <= 0:
             continue
@@ -154,7 +157,7 @@ def render_sr(snapshot, W=292, H=158):
     # 自车
     tri = np.array([[cx - 7, ground + 10], [cx + 7, ground + 10], [cx, ground - 4]])
     cv2.fillPoly(img, [tri], (85, 255, 0))
-    if not wps and not cands:
+    if not has_wps and not has_cands:
         cv2.putText(img, "waiting for drive data", (34, H // 2),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.4, (150, 150, 150), 1, cv2.LINE_AA)
     return img
