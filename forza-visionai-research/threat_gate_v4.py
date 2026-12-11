@@ -11,6 +11,7 @@
 """
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -67,9 +68,15 @@ def box_depth_forward(box, invdepth_map, cam_calib,
 def fuse_forward_distance(fwd_geom: float, fwd_depth,
                           depth_weight: float = 0.35,
                           max_ratio: float = 2.5):
-    """融合地平面反投影距离与单目深度头距离，返回 (fused_m, source)。"""
+    """融合地平面反投影距离与单目深度头距离，返回 (fused_m, source)。
+
+    分歧过大（ratio > max_ratio）时采取安全保守策略：取二者更近距离
+    ("fused_conservative")，避免偏远深度压低近车告警，同时保留上坡近车前拉能力。
+    """
     fwd_geom = float(fwd_geom)
-    if (fwd_depth is None or depth_weight <= 0.0
+    if (fwd_depth is None
+            or not math.isfinite(depth_weight)
+            or depth_weight <= 0.0
             or not math.isfinite(fwd_depth)):
         return fwd_geom, "geom"
     fwd_depth = float(fwd_depth)
@@ -77,21 +84,22 @@ def fuse_forward_distance(fwd_geom: float, fwd_depth,
     ratio = max(fwd_geom, fwd_depth) / max(min(fwd_geom, fwd_depth), 0.5)
     if ratio <= max_ratio:
         return (1.0 - w) * fwd_geom + w * fwd_depth, "fused"
-    lo = fwd_geom / max_ratio
-    hi = fwd_geom * max_ratio
-    d_clamped = float(np.clip(fwd_depth, lo, hi))
-    return (1.0 - w) * fwd_geom + w * d_clamped, "fused_clamped"
+    return min(fwd_geom, fwd_depth), "fused_conservative"
 
 
 class ThreatGate:
     def __init__(self, brake_dist=12.0, slow_dist=22.0, lat_window=2.6,
                  min_fwd=2.0, max_fwd=None, depth_weight=0.35):
+        dw = float(depth_weight)
+        if not math.isfinite(dw) or not (0.0 <= dw <= 1.0):
+            raise ValueError(
+                f"depth_weight 须为 [0.0, 1.0] 内有限浮点数，收到: {depth_weight!r}")
         self.brake_dist = brake_dist
         self.slow_dist = slow_dist
         self.lat_window = lat_window
         self.min_fwd = min_fwd
         self.max_fwd = max_fwd or MAX_ESTIMATED_DISTANCE_M
-        self.depth_weight = float(depth_weight)
+        self.depth_weight = dw
 
     def evaluate(self, boxes, cam_calib, vehicles=None, invdepth=None):
         """boxes: [(x1,y1,x2,y2,conf,cls), ...] -> (dict, nearest)
@@ -114,6 +122,11 @@ class ThreatGate:
                      else None)
             fwd_eff, src = fuse_forward_distance(
                 v.fwd, fwd_d, depth_weight=self.depth_weight)
+            # 安全底线：若几何距离已进入减速/制动区，不允许偏远深度清除安全门槛
+            if v.fwd < self.brake_dist and fwd_eff >= self.brake_dist:
+                fwd_eff, src = float(v.fwd), "geom_safety_floor"
+            elif v.fwd < self.slow_dist and fwd_eff >= self.slow_dist:
+                fwd_eff, src = float(v.fwd), "geom_safety_floor"
             if not (self.min_fwd <= fwd_eff <= self.max_fwd):
                 continue
             n_inlane += 1
@@ -128,6 +141,11 @@ class ThreatGate:
                 level = "EMERGENCY"
             elif nearest_fwd < self.slow_dist:
                 level = "SLOW"
+        nearest_out = (
+            replace(nearest, fwd=float(nearest_fwd),
+                    distance=float(math.hypot(nearest.lat, nearest_fwd)))
+            if nearest is not None else None
+        )
         return {
             "level": level,
             "fwd": float(nearest_fwd) if nearest is not None else -1.0,
@@ -137,4 +155,4 @@ class ThreatGate:
             "fwd_geom": float(nearest_geom) if nearest is not None else -1.0,
             "fwd_depth": float(nearest_depth) if nearest_depth is not None else -1.0,
             "fwd_source": nearest_src if nearest is not None else "none",
-        }, nearest
+        }, nearest_out

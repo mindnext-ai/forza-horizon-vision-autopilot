@@ -91,15 +91,25 @@ def test_p1_2_depth_threat_gate():
     check("一致区间线性融合", abs(v_fus - 16.05) < 1e-6 and s_fus == "fused",
           f"{v_fus} {s_fus}")
 
-    v_hi, s_hi = fuse_forward_distance(10.0, 60.0, depth_weight=0.35, max_ratio=2.5)
-    check("分歧过大时钳位融合（防下坡误漂）",
-          abs(v_hi - 15.25) < 1e-6 and s_hi == "fused_clamped",
+    v_hi, s_hi = fuse_forward_distance(20.0, 100.0, depth_weight=0.35, max_ratio=2.5)
+    check("分歧过大且深度偏远时取更近保守值（不压低减速）",
+          abs(v_hi - 20.0) < 1e-6 and s_hi == "fused_conservative",
           f"{v_hi} {s_hi}")
 
     v_lo, s_lo = fuse_forward_distance(28.0, 8.0, depth_weight=0.35, max_ratio=2.5)
-    check("上坡近车钳位前拉",
-          abs(v_lo - 22.12) < 1e-6 and s_lo == "fused_clamped",
+    check("上坡近车大幅分歧取更近保守值",
+          abs(v_lo - 8.0) < 1e-6 and s_lo == "fused_conservative",
           f"{v_lo} {s_lo}")
+
+    v_nan, s_nan = fuse_forward_distance(15.0, 10.0, depth_weight=float("nan"))
+    check("NaN depth_weight 回退纯几何", v_nan == 15.0 and s_nan == "geom")
+
+    nan_rejected = False
+    try:
+        ThreatGate(depth_weight=float("nan"))
+    except ValueError:
+        nan_rejected = True
+    check("ThreatGate 拒绝 NaN depth_weight", nan_rejected)
 
     # 构造一个几何反投影 ≈ 13.5m (SLOW) 的框，配合 depth=6m 融合拉入 <12m (EMERGENCY)
     best_y, best_err = None, 1e9
@@ -115,34 +125,67 @@ def test_p1_2_depth_threat_gate():
           res_geom["level"] == "SLOW" and res_geom["fwd_source"] == "geom",
           f"res={res_geom}")
 
+    # 几何 SLOW(20m<22m) 遇到偏远深度(45m，ratio=2.25<=2.5)时不允许清除 SLOW
+    far_box = (140.0, 50.0, 180.0, 100.0, 0.9, "car")
+    from vehicle_geometry import EstimatedVehicle
+    v_slow = EstimatedVehicle(
+        lat=0.0, fwd=20.0, distance=20.0, width_m=1.8,
+        conf=0.9, cls_name="car", box=far_box[:4], closeness=0.4)
+    inv_far = np.full((48, 80), _invdepth_for_fwd(45.0, cam["cam_back"]), dtype=np.float32)
+    res_floor, nearest_floor = tg.evaluate([far_box], cam, vehicles=[v_slow], invdepth=inv_far)
+    check("偏远深度不清除几何 SLOW 且 nearest.fwd 与字典一致",
+          res_floor["level"] == "SLOW"
+          and res_floor["fwd_source"] == "geom_safety_floor"
+          and nearest_floor is not None
+          and abs(nearest_floor.fwd - res_floor["fwd"]) < 1e-6,
+          f"res={res_floor} nearest={nearest_floor}")
+
     inv_close = np.full((48, 80), _invdepth_for_fwd(6.0, cam["cam_back"]), dtype=np.float32)
-    res_fused, _ = tg.evaluate([test_box], cam, invdepth=inv_close)
-    check("融合近距深度后升级 EMERGENCY",
+    res_fused, nearest_fused = tg.evaluate([test_box], cam, invdepth=inv_close)
+    check("融合近距深度后升级 EMERGENCY 且 nearest.fwd 一致",
           res_fused["level"] == "EMERGENCY"
           and res_fused["fwd_source"] == "fused"
-          and res_fused["fwd"] < 12.0,
-          f"res={res_fused}")
+          and res_fused["fwd"] < 12.0
+          and nearest_fused is not None
+          and abs(nearest_fused.fwd - res_fused["fwd"]) < 1e-6,
+          f"res={res_fused} nearest={nearest_fused}")
+
+    # 帧时间戳匹配校验
+    hist = [(10.00, np.ones((48, 80), dtype=np.float32)),
+            (10.04, np.full((48, 80), 0.25, dtype=np.float32))]
+    hit = drive_v4.match_depth_for_timestamp(hist, 10.03, max_skew_s=0.05)
+    miss = drive_v4.match_depth_for_timestamp(hist, 10.12, max_skew_s=0.05)
+    check("match_depth_for_timestamp 命中近帧并拒绝超时帧",
+          hit is not None and abs(float(hit[0, 0]) - 0.25) < 1e-6 and miss is None)
 
     depth_ckpt = os.path.join(ROOT, "data", "models", "run_depth", "depth_head.pt")
-    if os.path.isfile(depth_ckpt):
+    v4_ckpt = os.path.join(ROOT, "data", "models", "run_v4", "model_v4_39.pt")
+    if os.path.isfile(depth_ckpt) and os.path.isfile(v4_ckpt):
         model = DrivingNetV4(n_line_outputs=3, frame_stack=3,
                              n_waypoints=9, n_slip_outputs=6).eval()
+        model.load_state_dict(
+            torch.load(v4_ckpt, map_location="cpu", weights_only=True),
+            strict=False)
         aux_vis = panels_v4.AuxVis(model, torch.device("cpu"), depth_ckpt, None)
         check("真实 depth_head.pt 挂载就绪", aux_vis.depth_ready)
+        synth = torch.linspace(0.0, 1.0, 180, dtype=torch.float32).view(1, 1, 180, 1).expand(1, 9, 180, 320).clone()
         with torch.no_grad():
-            model(torch.zeros(1, 9, 180, 320), torch.zeros(1, 3))
+            model(synth, torch.zeros(1, 3))
         aux_vis.compute()
         dmap = aux_vis.depth_bgr
         check("AuxVis 输出 2D 逆深度在 [0,1]",
               dmap is not None and dmap.ndim == 2
               and float(dmap.min()) >= 0.0 and float(dmap.max()) <= 1.0,
               f"shape={None if dmap is None else dmap.shape}")
-        res_real, _ = tg.evaluate([test_box], cam, invdepth=dmap)
-        check("真实 DepthHead 接入 ThreatGate 端到端正常",
-              res_real["level"] in ("NONE", "SLOW", "EMERGENCY"),
+        res_real, nearest_real = tg.evaluate([test_box], cam, invdepth=dmap)
+        check("真实 DepthHead 确已参与 ThreatGate 融合计算",
+              res_real["fwd_depth"] > 0.0
+              and res_real["fwd_source"] in ("fused", "fused_conservative", "geom_safety_floor")
+              and nearest_real is not None
+              and abs(nearest_real.fwd - res_real["fwd"]) < 1e-6,
               f"res={res_real}")
     else:
-        print("  [SKIP] 未找到 data/models/run_depth/depth_head.pt，跳过真权重冒烟")
+        print("  [SKIP] 缺少 depth_head.pt 或 model_v4_39.pt，跳过真权重冒烟")
 
 
 def test_p1_3_async_rollout():
@@ -188,8 +231,25 @@ def test_p1_3_async_rollout():
     check("超过 max_age_s 后自动衰减防粘滞", r2 == 0.0 and td2 == -1 and stale2,
           f"got={(r2, td2, stale2)}")
 
-    worker.stop(timeout=1.5)
-    check("worker 优雅停止", worker._thread is not None and not worker._thread.is_alive())
+    # 输入提交时间已过期（即使刚刚推理完成，也必须判为 stale）
+    runs_prev = worker.stats()["runs"]
+    worker.submit(
+        aux["fc1"], torch.zeros(1, 2), state, speed=25.0, danger_score=0.0,
+        submit_ts=time.monotonic() - 1.0)
+    deadline2 = time.perf_counter() + 2.0
+    while time.perf_counter() < deadline2:
+        if worker.stats()["runs"] > runs_prev:
+            break
+        time.sleep(0.02)
+    r_old, td_old, stale_old = worker.get_latest()
+    check("过期提交时间戳推理完成后仍判为 stale",
+          worker.stats()["runs"] > runs_prev
+          and r_old == 0.0 and td_old == -1 and stale_old,
+          f"got={(r_old, td_old, stale_old)}")
+
+    stopped_ok = worker.stop(timeout=1.5)
+    check("worker 优雅停止并返回 True",
+          stopped_ok and worker._thread is not None and not worker._thread.is_alive())
 
 
 def main():

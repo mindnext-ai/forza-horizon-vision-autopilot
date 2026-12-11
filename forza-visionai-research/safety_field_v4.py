@@ -286,17 +286,23 @@ class AsyncRolloutWorker:
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
 
-    def stop(self, timeout: float = 1.0):
+    def stop(self, timeout: float = 2.0) -> bool:
         self._stop.set()
         self._wake.set()
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=timeout)
+            if self._thread.is_alive():
+                print(f"[V4] 警告: 异步 rollout 线程在 {timeout:.1f}s 内未退出")
+                return False
+        return True
 
     def submit(self, z0: torch.Tensor, action: torch.Tensor, state: torch.Tensor,
                speed: float, danger_score: float = 0.0,
-               lang_emb: Optional[torch.Tensor] = None):
+               lang_emb: Optional[torch.Tensor] = None,
+               submit_ts: Optional[float] = None):
         if self.steps <= 0:
             return
+        ts_in = time.monotonic() if submit_ts is None else float(submit_ts)
         job = (
             z0.detach(),
             action.detach(),
@@ -304,6 +310,7 @@ class AsyncRolloutWorker:
             float(speed),
             float(danger_score),
             lang_emb.detach() if lang_emb is not None else None,
+            ts_in,
         )
         with self._lock:
             self._pending = job
@@ -333,7 +340,7 @@ class AsyncRolloutWorker:
                 self._wake.clear()
             if job is None:
                 continue
-            z0, action, state, speed, danger_score, lang_emb = job
+            z0, action, state, speed, danger_score, lang_emb, ts_in = job
             t0 = time.perf_counter()
             try:
                 rr = self.safety_field.rollout_risk(
@@ -345,7 +352,7 @@ class AsyncRolloutWorker:
                     self._latest = {
                         "max_risk": float(rr["max_risk"]),
                         "t_danger": int(rr.get("t_danger", -1)),
-                        "ts": time.monotonic(),
+                        "ts": ts_in,
                         "latency_ms": round(dt_ms, 3),
                         "runs": int(self._latest["runs"]) + 1,
                     }
