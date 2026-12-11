@@ -42,12 +42,12 @@ import math
 import os
 from dataclasses import dataclass
 
-#: 默认相机参数：与 drive_v4 的 TrajectoryOverlay 默认值一致
+#: 默认相机参数：与 drive_v4 的 TrajectoryOverlay 默认值 / overlay_cam.json 一致
 DEFAULT_CAM = {
-    "cam_height": 4.2,      # 相机离地高度（米）
+    "cam_height": 2.8,      # 相机离地高度（米）
     "cam_back": 6.5,        # 相机在车后多远（米）
-    "cam_pitch_deg": 12.0,  # 俯角
-    "cam_fov_deg": 55.0,    # 垂直视场角
+    "cam_pitch_deg": 8.0,   # 俯角（度）
+    "cam_fov_deg": 75.0,    # 水平视场角（度），与 drive_v4 TrajectoryOverlay._project 一致
 }
 
 #: 图像尺寸（与 drive_v4 训练/推理一致）
@@ -94,17 +94,22 @@ def load_camera(path: str = "") -> dict:
     return cam
 
 
+def focal_length_px(camera: dict, img_w: int = IMG_W) -> float:
+    """按水平 FOV 计算像素焦距（与 drive_v4 TrajectoryOverlay._project 一致）。"""
+    return (img_w / 2.0) / math.tan(math.radians(camera["cam_fov_deg"]) / 2.0)
+
+
 def box_to_ground(fx_px: float, fy_px: float, camera: dict,
                   img_w: int = IMG_W, img_h: int = IMG_H):
     """把图像上的一个像素点反投影到地平面，返回 (lat, fwd) 米；不可解时 None。
 
-    针孔模型 + 相机俯角：
-      f  = (H/2) / tan(fov/2)               焦距（像素）
+    针孔模型 + 相机俯角（水平 FOV 口径，与 TrajectoryOverlay._project 互逆）：
+      f  = (W/2) / tan(fov/2)               焦距（像素）
       从主点算偏移: dx = fx - W/2, dy = fy - H/2
       相机坐标系方向（前 = 视线方向，向下为俯角 tilt）
       地面在相机下方 h 米处。
     """
-    f = (img_h / 2.0) / math.tan(math.radians(camera["cam_fov_deg"]) / 2.0)
+    f = focal_length_px(camera, img_w)
     if f <= 1e-6:
         return None
 
@@ -208,7 +213,7 @@ def estimate_vehicles(boxes, camera: dict, img_w: int = IMG_W,
             continue
 
         # 由框宽反推目标宽度（用同一深度的像素尺度）
-        f = (img_h / 2.0) / math.tan(math.radians(camera["cam_fov_deg"]) / 2.0)
+        f = focal_length_px(camera, img_w)
         width_m = TYPICAL_VEHICLE_WIDTH_M
         try:
             depth = max(1.0, math.hypot(fwd + camera["cam_back"], camera["cam_height"]))

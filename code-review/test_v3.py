@@ -197,6 +197,27 @@ def test_pipeline():
     r2 = pipe2.process(pred, base_state(), norm_line=0.0)
     check("全关时接近直通", abs(r2.steer - 0.4) < 0.05)
 
+    # P0-1 回归：启用安全检查时 SpeedGain 与 BlueLineRule 必须传递到最终控制输出
+    pipe_gain = DrivingPipelineV3(PipelineConfig(
+        enable_speed_gain=True, enable_blue_line=False,
+        enable_safety=True, smooth_alpha=0.0))
+    rg = pipe_gain.process(
+        make_pred(ctrl_steer=0.01, ctrl_throttle=0.4, wpspd_mps=[80] * 9),
+        base_state(speed=50.0), norm_line=0.0)
+    check("安全检查启用时速度增益生效",
+          abs(rg.steer - rg.gain_steer) < 1e-6 and abs(rg.steer) < 0.01,
+          f"steer={rg.steer:.4f} gain_steer={rg.gain_steer:.4f}")
+
+    pipe_blue = DrivingPipelineV3(PipelineConfig(
+        enable_speed_gain=False, enable_blue_line=True,
+        enable_safety=True, smooth_alpha=0.0))
+    rb = pipe_blue.process(
+        make_pred(ctrl_steer=0.0, ctrl_throttle=0.4, wpspd_mps=[50] * 9),
+        base_state(speed=10.0), norm_line=0.2)
+    check("安全检查启用时蓝线修正生效",
+          abs(rb.steer - rb.blue_steer) < 1e-6 and rb.steer > 0.05,
+          f"steer={rb.steer:.4f} blue_steer={rb.blue_steer:.4f}")
+
 
 def test_attention_viz():
     print("[注意力/车道线可视化]")

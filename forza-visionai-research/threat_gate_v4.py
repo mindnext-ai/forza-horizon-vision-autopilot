@@ -22,13 +22,15 @@ class ThreatGate:
         self.min_fwd = min_fwd
         self.max_fwd = max_fwd or MAX_ESTIMATED_DISTANCE_M
 
-    def evaluate(self, boxes, cam_calib):
+    def evaluate(self, boxes, cam_calib, vehicles=None):
         """boxes: [(x1,y1,x2,y2,conf,cls), ...] -> (dict, nearest)
 
+        vehicles: 可选，调用方已算好的 estimate_vehicles 结果（避免每帧重复反投影）。
         level: "NONE" / "SLOW" / "EMERGENCY"
         """
         level, nearest, n_inlane = "NONE", None, 0
-        for v in estimate_vehicles(boxes, cam_calib):
+        est_list = vehicles if vehicles is not None else estimate_vehicles(boxes, cam_calib)
+        for v in est_list:
             if not (self.min_fwd <= v.fwd <= self.max_fwd):
                 continue
             if abs(v.lat) > self.lat_window:
