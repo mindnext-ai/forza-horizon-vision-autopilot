@@ -252,6 +252,8 @@ def parse_args():
                    help="可选 V5 WoTE-lite 走廊头权重路径（默认关闭；传入如 ../data/models/run_v5_corridor/corridor_head_v5.pt 时切换为 SafetyFieldV5）")
     p.add_argument("--v4-conf-weight", type=float, default=0.0,
                    help="可选候选轨迹置信度风险权重（默认 0.0；配合 P3 多模态权重可设 0.08）")
+    p.add_argument("--v5-dual-loop", action="store_true",
+                   help="配合 --v5-corridor-ckpt 启用 SlowPlannerV5 (5Hz) + FastActorV5 (30Hz) 双环编排")
     return p.parse_args()
 
 
@@ -1062,9 +1064,11 @@ def main():
     else:
         print("[V3] --no-safety: 安全管道已关闭")
 
-    # ---- V4/V5: 安全风险场（候选轨迹选择 + 世界模型 rollout + 可选 opt-in V5 未来走廊）----
+    # ---- V4/V5: 安全风险场（候选轨迹选择 + 世界模型 rollout + 可选 opt-in V5 未来走廊/双环）----
     v4_safety = None
     v5_corridor_head = None
+    v5_planner = None
+    v5_actor = None
     rollout_worker = None
     if not args.no_v4_safety:
         sf_cfg = SafetyFieldConfig(
@@ -1078,9 +1082,27 @@ def main():
             device=device,
             allow_unsafe_pickle=args.allow_unsafe_pickle,
         )
-        if v5_corridor_head is not None:
+        if args.v5_dual_loop and v5_corridor_head is not None:
+            from corridor_world_v5 import CorridorWorldModelV5
+            from drive_v5 import FastActorV5, SlowPlannerV5
+
+            cwm = CorridorWorldModelV5(model.world_model, v5_corridor_head)
+            v5_planner = SlowPlannerV5(
+                v4_safety, cwm, device=device,
+                hz=args.v4_rollout_hz, steps=max(1, args.v4_rollout_steps),
+                max_age_s=args.rollout_max_age,
+            )
+            v5_actor = FastActorV5(
+                brake_threshold=args.v4_brake_threshold,
+                brake_hysteresis=args.v4_brake_hysteresis,
+                min_brake_speed=args.v4_min_brake_speed,
+                steer_blend=args.v4_steer_blend,
+            )
+            v5_planner.start()
+            print(f"[V5] Think-{args.v4_rollout_hz}Hz / Act-{args.control_hz}Hz 双环已启动")
+        elif v5_corridor_head is not None:
             print(f"[V5] 已启用 opt-in 未来走廊安全场: {args.v5_corridor_ckpt}")
-        if not args.sync_rollout and args.v4_rollout_steps > 0:
+        if v5_planner is None and not args.sync_rollout and args.v4_rollout_steps > 0:
             try:
                 rollout_worker = AsyncRolloutWorker(
                     v4_safety, model, device,
@@ -1564,70 +1586,84 @@ def main():
                 v4_risks = None
                 v4_intervened = False
                 if v4_safety is not None and trajs_m is not None:
-                    if rollout_worker is not None:
-                        rollout_worker.submit(
-                            aux["fc1"], action_t, state_t, speed,
-                            danger_score=dscore, lang_emb=lang_emb)
-                        rollout_risk, rollout_t_danger, _stale = \
-                            rollout_worker.get_latest()
-                    elif loop_count % max(1, int(round(
-                            30.0 / max(1.0, args.v4_rollout_hz)))) == 0:
-                        try:
-                            rr = v4_safety.rollout_risk(
-                                model, aux["fc1"], action_t, state_t, speed,
-                                traj_scale=wp_divisor, danger_score=dscore,
-                                steps=max(0, args.v4_rollout_steps),
-                                lang_emb=lang_emb)
-                            rollout_risk = rr["max_risk"]
-                            rollout_t_danger = rr.get("t_danger", -1)
-                        except Exception as e:
-                            print(f"[V4] rollout 失败: {e}")
-                    if v5_corridor_head is not None and hasattr(v4_safety, "score_with_future_corridor"):
-                        with torch.no_grad():
-                            c_pred, hw_pred = v5_corridor_head(aux["fc1"])
-                        sel = v4_safety.score_with_future_corridor(
-                            trajs_m, conf_np, speed,
-                            corridor_center_m=c_pred[0].detach().cpu().numpy(),
-                            corridor_half_w_m=hw_pred[0].detach().cpu().numpy(),
-                            danger_score=dscore, rollout_risk=rollout_risk, wp_valid=wp_valid,
+                    if v5_planner is not None and v5_actor is not None:
+                        v5_planner.submit(
+                            aux["fc1"], action_t, trajs_m, conf_np, speed,
+                            danger_score=dscore, wp_valid=wp_valid, lang_emb=lang_emb,
                         )
+                        v5_plan = v5_planner.get_plan()
+                        steer_wanted, throttle, v5_info = v5_actor.apply(
+                            steer_wanted, throttle, speed, v5_plan
+                        )
+                        v4_traj_idx = v5_plan.get("idx", -1)
+                        v4_traj_risk = v5_plan.get("risk", 0.0)
+                        v4_traj_steer = v5_plan.get("steer_traj", 0.0)
+                        v4_intervened = bool(v5_info.get("intervened", False))
                     else:
-                        sel = v4_safety.select_safest(
-                            trajs_m, conf_np, speed, danger_score=dscore,
-                            rollout_risk=rollout_risk, wp_valid=wp_valid)
-                    v4_traj_idx = sel["idx"]
-                    v4_traj_risk = sel["risk"]
-                    v4_traj_steer = sel["steer_traj"]
-                    v4_risks = sel.get("risks")
-                    risk_now = max(v4_traj_risk, rollout_risk)
-                    if speed <= args.v4_min_brake_speed:
-                        v4_brake_on = False
-                    elif risk_now >= args.v4_brake_threshold:
-                        v4_brake_on = True
-                    elif risk_now < args.v4_brake_threshold - args.v4_brake_hysteresis:
-                        v4_brake_on = False
-                    if v4_brake_on:
-                        # 时间加权刹车：危险越早（t_danger 越小）刹车越强；
-                        # 由 rollout 预判的危险在远期（t_danger 大）时用轻刹提前减速。
-                        brake_strength = -0.35
-                        if rollout_t_danger >= 0:
-                            w = 1.0 / (rollout_t_danger + 1.0)  # 1 -> 0
-                            # t_danger=0 用强刹 -0.7，远期用轻刹 -0.2
-                            brake_strength = -float(np.clip(0.7 * w, 0.2, 0.7))
-                        throttle = min(throttle, brake_strength)
-                        v4_intervened = True
-                    elif args.v4_steer_blend > 0:
-                        # 轨迹转向作为"约束"而非"替换"：仅当模型转向与最安全轨迹
-                        # 方向相反（符号冲突）且风险偏高时，把模型转向朝轨迹方向限幅。
-                        # 与旧版"混合"不同：最安全轨迹若接近直行（steer≈0）则不动，
-                        # 从而避免"选最直"把转向拽回 0 造成弯道偏航。
-                        s_traj = v4_traj_steer
-                        s_model = steer_wanted
-                        if (s_traj * s_model < 0.0
-                                and abs(s_traj) > 0.05
-                                and v4_traj_risk > 0.5):
-                            lim = args.v4_steer_blend * abs(s_traj)
-                            steer_wanted = float(np.clip(s_model, -lim, lim))
+                        if rollout_worker is not None:
+                            rollout_worker.submit(
+                                aux["fc1"], action_t, state_t, speed,
+                                danger_score=dscore, lang_emb=lang_emb)
+                            rollout_risk, rollout_t_danger, _stale = \
+                                rollout_worker.get_latest()
+                        elif loop_count % max(1, int(round(
+                                30.0 / max(1.0, args.v4_rollout_hz)))) == 0:
+                            try:
+                                rr = v4_safety.rollout_risk(
+                                    model, aux["fc1"], action_t, state_t, speed,
+                                    traj_scale=wp_divisor, danger_score=dscore,
+                                    steps=max(0, args.v4_rollout_steps),
+                                    lang_emb=lang_emb)
+                                rollout_risk = rr["max_risk"]
+                                rollout_t_danger = rr.get("t_danger", -1)
+                            except Exception as e:
+                                print(f"[V4] rollout 失败: {e}")
+                        if v5_corridor_head is not None and hasattr(v4_safety, "score_with_future_corridor"):
+                            with torch.no_grad():
+                                c_pred, hw_pred = v5_corridor_head(aux["fc1"])
+                            sel = v4_safety.score_with_future_corridor(
+                                trajs_m, conf_np, speed,
+                                corridor_center_m=c_pred[0].detach().cpu().numpy(),
+                                corridor_half_w_m=hw_pred[0].detach().cpu().numpy(),
+                                danger_score=dscore, rollout_risk=rollout_risk, wp_valid=wp_valid,
+                            )
+                        else:
+                            sel = v4_safety.select_safest(
+                                trajs_m, conf_np, speed, danger_score=dscore,
+                                rollout_risk=rollout_risk, wp_valid=wp_valid)
+                        v4_traj_idx = sel["idx"]
+                        v4_traj_risk = sel["risk"]
+                        v4_traj_steer = sel["steer_traj"]
+                        v4_risks = sel.get("risks")
+                        risk_now = max(v4_traj_risk, rollout_risk)
+                        if speed <= args.v4_min_brake_speed:
+                            v4_brake_on = False
+                        elif risk_now >= args.v4_brake_threshold:
+                            v4_brake_on = True
+                        elif risk_now < args.v4_brake_threshold - args.v4_brake_hysteresis:
+                            v4_brake_on = False
+                        if v4_brake_on:
+                            # 时间加权刹车：危险越早（t_danger 越小）刹车越强；
+                            # 由 rollout 预判的危险在远期（t_danger 大）时用轻刹提前减速。
+                            brake_strength = -0.35
+                            if rollout_t_danger >= 0:
+                                w = 1.0 / (rollout_t_danger + 1.0)  # 1 -> 0
+                                # t_danger=0 用强刹 -0.7，远期用轻刹 -0.2
+                                brake_strength = -float(np.clip(0.7 * w, 0.2, 0.7))
+                            throttle = min(throttle, brake_strength)
+                            v4_intervened = True
+                        elif args.v4_steer_blend > 0:
+                            # 轨迹转向作为"约束"而非"替换"：仅当模型转向与最安全轨迹
+                            # 方向相反（符号冲突）且风险偏高时，把模型转向朝轨迹方向限幅。
+                            # 与旧版"混合"不同：最安全轨迹若接近直行（steer≈0）则不动，
+                            # 从而避免"选最直"把转向拽回 0 造成弯道偏航。
+                            s_traj = v4_traj_steer
+                            s_model = steer_wanted
+                            if (s_traj * s_model < 0.0
+                                    and abs(s_traj) > 0.05
+                                    and v4_traj_risk > 0.5):
+                                lim = args.v4_steer_blend * abs(s_traj)
+                                steer_wanted = float(np.clip(s_model, -lim, lim))
 
                 # ---- P0: PixOOD 告警联动（收油减速 + 持续异常自动退出接管）----
                 if ood_fired:
@@ -1819,6 +1855,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if v5_planner is not None:
+            v5_planner.stop(timeout=2.0)
         if rollout_worker is not None:
             rollout_worker.stop(timeout=2.0)
         gamepad.reset()

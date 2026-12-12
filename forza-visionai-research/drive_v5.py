@@ -7,10 +7,11 @@
   - SlowPlannerV5 (Think ~5Hz 后台线程):
       非阻塞接收主循环最新帧潜特征 z0 / 动作 / 候选轨迹 / 置信度 / 车速，
       在后台执行 CorridorWorldModelV5.rollout_corridor() + SafetyFieldV5.score_with_future_corridor()，
-      产出带时间戳的未来走廊与安全规划快照（含超时衰减防粘滞与 CUDA OOM 自动降级）。
+      产出带时间戳的未来走廊与安全规划快照（含生命周期锁、请求代次防乱序、非 OOM 异常保活、
+      超时衰减防粘滞与 CUDA OOM 自动降级）。
   - FastActorV5 (Act 30Hz 同步执行器):
-      零阻塞读取 SlowPlannerV5 最新规划快照，对 steer_traj 与 risk 做 EMA 平滑，
-      按迟滞阈值执行刹车干预或符号冲突转向约束，保证主控 30Hz 环不被世界模型拖慢。
+      零阻塞读取 SlowPlannerV5 最新规划快照；对过期(stale)快照先跳过 EMA 与刹车锁存更新，
+      仅对有效新鲜计划做 EMA 平滑、迟滞制动与转向冲突约束，保证主控 30Hz 环不被世界模型拖慢。
 """
 
 import argparse
@@ -50,30 +51,41 @@ class SlowPlannerV5:
         self.steps = max(1, int(steps))
         self.max_age_s = max(0.05, float(max_age_s))
 
+        self._lifecycle_lock = threading.Lock()
         self._lock = threading.Lock()
         self._event = threading.Event()
         self._stop = False
         self._pending = None
+        self._submit_gen = 0
         self._latest: Optional[Dict] = None
         self._thread: Optional[threading.Thread] = None
         self.oom_fallbacks = 0
+        self.worker_errors = 0
+        self.last_error: Optional[str] = None
 
     def start(self):
-        if self._thread is not None and self._thread.is_alive():
-            return
-        self._stop = False
-        self._thread = threading.Thread(
-            target=self._worker_loop, name="SlowPlannerV5", daemon=True
-        )
-        self._thread.start()
+        with self._lifecycle_lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._stop = False
+            self._event.clear()
+            self._thread = threading.Thread(
+                target=self._worker_loop, name="SlowPlannerV5", daemon=True
+            )
+            self._thread.start()
 
     def stop(self, timeout: float = 2.0) -> bool:
-        self._stop = True
-        self._event.set()
-        if self._thread is None:
-            return True
-        self._thread.join(timeout=timeout)
-        return not self._thread.is_alive()
+        with self._lifecycle_lock:
+            self._stop = True
+            self._event.set()
+            th = self._thread
+            if th is None:
+                return True
+            th.join(timeout=timeout)
+            stopped = not th.is_alive()
+            if stopped:
+                self._thread = None
+            return stopped
 
     def submit(
         self,
@@ -86,20 +98,26 @@ class SlowPlannerV5:
         wp_valid: float = 1.0,
         lang_emb: Optional[torch.Tensor] = None,
     ):
-        """非阻塞提交最新规划请求（覆盖未处理旧请求，绝不积压队列）。"""
-        req = {
-            "ts": time.perf_counter(),
-            "z0": z0.detach().to(self.device),
-            "action": action.detach().to(self.device),
-            "trajs_m": np.asarray(trajs_m, dtype=np.float32).copy(),
-            "conf_np": np.asarray(conf_np, dtype=np.float32).copy(),
-            "speed": float(speed),
-            "danger_score": float(danger_score),
-            "wp_valid": float(wp_valid),
-            "lang_emb": lang_emb.detach().to(self.device) if lang_emb is not None else None,
-        }
+        """非阻塞提交最新规划请求（克隆张量快照并递增代次，绝不积压队列）。"""
         with self._lock:
-            self._pending = req
+            self._submit_gen += 1
+            gen = self._submit_gen
+            self._pending = {
+                "gen": gen,
+                "ts": time.perf_counter(),
+                "z0": z0.detach().clone().to(self.device),
+                "action": action.detach().clone().to(self.device),
+                "trajs_m": np.asarray(trajs_m, dtype=np.float32).copy(),
+                "conf_np": np.asarray(conf_np, dtype=np.float32).copy(),
+                "speed": float(speed),
+                "danger_score": float(danger_score),
+                "wp_valid": float(wp_valid),
+                "lang_emb": (
+                    lang_emb.detach().clone().to(self.device)
+                    if lang_emb is not None
+                    else None
+                ),
+            }
         self._event.set()
 
     def _run_once(self, req: Dict) -> Dict:
@@ -129,6 +147,7 @@ class SlowPlannerV5:
             wp_valid=req["wp_valid"],
         )
         return {
+            "gen": req["gen"],
             "ts": req["ts"],
             "done_ts": time.perf_counter(),
             "latency_ms": (time.perf_counter() - t0) * 1000.0,
@@ -152,10 +171,19 @@ class SlowPlannerV5:
                 self._pending = None
             if req is None:
                 continue
-            res = self._run_once(req)
+            try:
+                res = self._run_once(req)
+            except Exception as exc:
+                self.worker_errors += 1
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                print(f"[SlowPlannerV5] 推理异常（已保活继续）: {self.last_error}")
+                continue
             if res["ts"] + self.max_age_s < time.perf_counter():
                 continue
             with self._lock:
+                # 若推理期间已有更新一代请求提交或排队，丢弃旧帧结果防止乱序覆盖
+                if res["gen"] < self._submit_gen or self._pending is not None:
+                    continue
                 self._latest = res
             dt = time.perf_counter() - res["done_ts"]
             if dt < period and not self._stop:
@@ -213,6 +241,21 @@ class FastActorV5:
         speed: float,
         plan: Dict,
     ) -> Tuple[float, float, Dict]:
+        throttle_out = float(throttle_wanted)
+        steer_out = float(steer_wanted)
+        is_stale = bool(plan.get("stale", False))
+        # 过期快照不得预热 EMA 或刹车锁存器，防止旧高风险粘滞到下一新鲜帧
+        if is_stale:
+            self._brake_on = False
+            self._ema_risk = max(0.0, self._ema_risk * (1.0 - self.ema_alpha))
+            return steer_out, throttle_out, {
+                "ema_risk": round(self._ema_risk, 4),
+                "ema_steer_traj": round(self._ema_steer, 4),
+                "brake_on": False,
+                "intervened": False,
+                "stale": True,
+            }
+
         risk_raw = float(plan.get("risk", 0.0))
         steer_raw = float(plan.get("steer_traj", 0.0))
         a = self.ema_alpha
@@ -226,13 +269,11 @@ class FastActorV5:
         elif self._ema_risk < self.brake_threshold - self.brake_hysteresis:
             self._brake_on = False
 
-        throttle_out = float(throttle_wanted)
-        steer_out = float(steer_wanted)
         intervened = False
-        if self._brake_on and not bool(plan.get("stale", False)):
+        if self._brake_on:
             throttle_out = min(throttle_out, -0.35)
             intervened = True
-        elif self.steer_blend > 0.0 and not bool(plan.get("stale", False)):
+        elif self.steer_blend > 0.0:
             if self._ema_steer * steer_out < 0.0 and abs(self._ema_steer) > 0.05:
                 steer_out = float(np.clip(
                     (1.0 - self.steer_blend) * steer_out + self.steer_blend * self._ema_steer,
@@ -243,7 +284,7 @@ class FastActorV5:
             "ema_steer_traj": round(self._ema_steer, 4),
             "brake_on": self._brake_on,
             "intervened": intervened,
-            "stale": bool(plan.get("stale", True)),
+            "stale": False,
         }
 
 
@@ -252,6 +293,8 @@ def parse_args(argv=None):
     p.add_argument("--model-dir", default="../data/models/run_p3_multimodal")
     p.add_argument("--v5-corridor-ckpt", default="../data/models/run_v5_corridor/corridor_head_v5.pt")
     p.add_argument("--v4-conf-weight", type=float, default=0.08)
+    p.add_argument("--telemetry-ip", default="127.0.0.1",
+                   help="遥测监听地址（默认仅本机回环 127.0.0.1；跨机转发时显式指定）")
     p.add_argument("--think-hz", type=float, default=5.0)
     p.add_argument("--act-hz", type=float, default=30.0)
     p.add_argument("--rollout-steps", type=int, default=3)
@@ -264,13 +307,12 @@ def parse_args(argv=None):
 def main():
     args = parse_args()
     if args.dry_run:
+        import os
         from model_v4 import DrivingNetV4
         sf = SafetyFieldV5(SafetyFieldConfig.for_calibrated_multimodal(args.v4_conf_weight))
         ch = CorridorHeadV5()
-        if args.v5_corridor_ckpt:
-            import os
-            if os.path.isfile(args.v5_corridor_ckpt):
-                ch.load_state_dict(load_checkpoint_state_dict(args.v5_corridor_ckpt), strict=True)
+        if args.v5_corridor_ckpt and os.path.isfile(args.v5_corridor_ckpt):
+            ch.load_state_dict(load_checkpoint_state_dict(args.v5_corridor_ckpt), strict=True)
         m = DrivingNetV4(n_line_outputs=3, frame_stack=3, n_waypoints=9, n_slip_outputs=6).eval()
         cwm = CorridorWorldModelV5(m.world_model, ch)
         planner = SlowPlannerV5(sf, cwm, hz=args.think_hz, steps=args.rollout_steps, max_age_s=args.max_age)
@@ -295,12 +337,14 @@ def main():
     sys.argv = [
         "drive_v4.py",
         "--model-dir", args.model_dir,
+        "--telemetry-ip", args.telemetry_ip,
         "--v5-corridor-ckpt", args.v5_corridor_ckpt,
         "--v4-conf-weight", str(args.v4_conf_weight),
         "--v4-rollout-hz", str(args.think_hz),
         "--v4-rollout-steps", str(args.rollout_steps),
         "--rollout-max-age", str(args.max_age),
         "--control-hz", str(args.act_hz),
+        "--v5-dual-loop",
     ]
     return drive_v4.main()
 

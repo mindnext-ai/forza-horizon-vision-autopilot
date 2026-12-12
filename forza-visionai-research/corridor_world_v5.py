@@ -163,7 +163,8 @@ def extract_drivable_corridor_targets(
     band_indices = []
     band_lats = []
     for d_k in arc_dists[:n_pts]:
-        m = g_flat & (fwd_flat >= d_k * 0.78) & (fwd_flat <= d_k * 1.25)
+        # 收窄前向带至 [0.88, 1.14]，减少远距弯道弧线混叠带来的假路宽展宽
+        m = g_flat & (fwd_flat >= d_k * 0.88) & (fwd_flat <= d_k * 1.14)
         idx = np.flatnonzero(m)
         band_indices.append(idx)
         band_lats.append(lat_flat[idx])
@@ -322,6 +323,7 @@ def _train_locked(args, tfh6, t4, atomic_json_save, atomic_torch_save,
         and str(args.drivable_ckpt).lower() != "none"
         and os.path.isfile(args.drivable_ckpt)
     )
+    cam_effective = None
     if use_drivable:
         from depth_v4 import load_cam_params
         from drivable_v4 import DrivableHead
@@ -337,16 +339,19 @@ def _train_locked(args, tfh6, t4, atomic_json_save, atomic_torch_save,
             _dummy_img = torch.zeros(1, t4.FRAME_STACK * 3, t4.IMG_HEIGHT, t4.IMG_WIDTH, device=device)
             model.forward_features(_dummy_img)
             _d_shape = drivable_head(conv7_box[0]).shape
-        cam = load_cam_params(args.cam_json)
+        if not os.path.isfile(args.cam_json):
+            print(f"[警告] 未找到相机标定文件 {args.cam_json}，已回退默认相机参数；路缘反投影可能存在系统偏差", flush=True)
+        cam_effective = load_cam_params(args.cam_json)
         lat_grid_m, fwd_grid_m, ground_mask = build_drivable_ground_grid(
-            cam, h=int(_d_shape[-2]), w=int(_d_shape[-1]), device=device
+            cam_effective, h=int(_d_shape[-2]), w=int(_d_shape[-1]), device=device
         )
-        print(f"[P4-1] 已挂载 DrivableHead 真实路缘监督 ({int(_d_shape[-2])}x{int(_d_shape[-1])}): {args.drivable_ckpt}")
+        print(f"[P4-1] 已挂载 DrivableHead 真实路缘监督 ({int(_d_shape[-2])}x{int(_d_shape[-1])}, cam={cam_effective}): {args.drivable_ckpt}")
     else:
         print("[P4-1] 未启用 DrivableHead，使用路径偏移伪标签训练")
 
+    # 启用 DrivableHead 路缘监督时保持训练集不水平翻转，确保与 DrivableHead 训练视角完全一致
     train_ds = t4.DrivingDataset(
-        train_wp_df, augment=True, packed_store=bundle["store"],
+        train_wp_df, augment=(drivable_head is None), packed_store=bundle["store"],
         prev_throttle_augment_prob=0.0, command_training=False, return_next=True, n_future=0)
     val_ds = t4.DrivingDataset(
         val_wp_df, augment=False, packed_store=bundle["store"],
@@ -447,7 +452,11 @@ def _train_locked(args, tfh6, t4, atomic_json_save, atomic_torch_save,
             norm_line_v = target[:, line_lo]
 
             z_t, _, _ = model.forward_features(img)
-            conv7_v = conv7_box[0]
+            d_probs_v = (
+                torch.sigmoid(drivable_head(conv7_box[0].clone())[:, 0])
+                if drivable_head is not None and conv7_box[0] is not None
+                else None
+            )
             z_next_real, _, _ = model.forward_features(next_img)
             acts = target[:, :2].unsqueeze(0)  # 1 步 rollout (1, B, 2)
 
@@ -465,8 +474,7 @@ def _train_locked(args, tfh6, t4, atomic_json_save, atomic_torch_save,
             pred_errs.append((pred_c - wp_lat_m).abs().mean().item())
             roll_cons_errs.append((roll_c[0] - real_next_c).abs().mean().item())
 
-            if drivable_head is not None and conv7_v is not None:
-                d_probs_v = torch.sigmoid(drivable_head(conv7_v)[:, 0])
+            if d_probs_v is not None:
                 gt_rc, gt_rw, obs_m = extract_drivable_corridor_targets(
                     d_probs_v, wp_lat_m, norm_line_v,
                     lat_grid_m, fwd_grid_m, ground_mask,
@@ -506,6 +514,7 @@ def _train_locked(args, tfh6, t4, atomic_json_save, atomic_torch_save,
         "corridor_semantics": semantics,
         "base_ckpt": args.base_ckpt,
         "drivable_ckpt": args.drivable_ckpt if drivable_head is not None else None,
+        "cam_params": cam_effective,
         "dataset_dir": args.dataset_dir,
         "index_file": os.path.basename(bundle["index_path"]),
         "steps": args.steps,

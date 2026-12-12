@@ -25,12 +25,22 @@ SRC = os.path.join(ROOT, "forza-visionai-research")
 if SRC not in sys.path:
     sys.path.insert(0, SRC)
 
-from ckpt_utils import atomic_json_save, load_checkpoint_state_dict, select_checkpoint
+from ckpt_utils import (
+    atomic_json_save,
+    file_sha256,
+    load_checkpoint_state_dict,
+    resolve_index_path,
+    select_checkpoint,
+)
 from model_v4 import DrivingNetV4
 from safety_field_v4 import SafetyFieldConfig, SafetyFieldV4
-from train_fh6 import ReadOnlyPackedStore
+from train_fh6 import (
+    ReadOnlyPackedStore,
+    align_temporal_columns_by_frame_index,
+    detect_fps,
+)
 from train_v4 import (
-    DrivingDataset, PackedJpegStore, IMG_WIDTH, IMG_HEIGHT,
+    DrivingDataset, PackedJpegStore, _PackBuildLock, IMG_WIDTH, IMG_HEIGHT,
     add_derived_columns, load_steer_map,
 )
 
@@ -75,24 +85,48 @@ def main():
     assert not miss and not unexp, f"权重不匹配: missing={len(miss)} unexp={len(unexp)}"
     lang_emb = model.precompute_command_embeddings()[0:1].to(device)
 
-    index_clean = os.path.join(ROOT, "data", "dataset", "index_clean.csv")
-    index = index_clean if os.path.isfile(index_clean) else os.path.join(ROOT, "data", "dataset", "index.csv")
+    dataset_dir = os.path.join(ROOT, "data", "dataset")
+    index = resolve_index_path(dataset_dir, "auto")
     steer_map = os.path.join(ROOT, "data", "steer_map.json")
-    df = add_derived_columns(pd.read_csv(index), steer_map=load_steer_map(steer_map))
-    df = df[df["image_path"].notna()].reset_index(drop=True)
+    raw_df = pd.read_csv(index)
+    raw_df = raw_df[raw_df["image_path"].notna()].reset_index(drop=True)
+    df = add_derived_columns(raw_df, steer_map=load_steer_map(steer_map))
+    df = align_temporal_columns_by_frame_index(df, detect_fps(df))
     df = df[df["session"].isin(sessions)].reset_index(drop=True)
 
-    images_dir = os.path.join(ROOT, "data", "dataset", "images")
-    store_prefix = os.path.join(ROOT, "data", "dataset",
-                                f"images_packed_{IMG_WIDTH}x{IMG_HEIGHT}")
-    if os.path.isfile(f"{store_prefix}.bin") and os.path.isfile(f"{store_prefix}.paths.json"):
-        packed = ReadOnlyPackedStore(store_prefix)
-        valid_paths = set(packed.path_to_idx.keys())
-    else:
-        with open(f"{store_prefix}.paths.json", "r", encoding="utf-8") as f:
-            valid_paths = set(json.load(f))
-        packed = PackedJpegStore(images_dir, sorted(valid_paths), None, store_prefix)
-    df = df[df["image_path"].isin(valid_paths)].reset_index(drop=True)
+    images_dir = os.path.join(dataset_dir, "images")
+    store_prefix = os.path.join(dataset_dir, f"images_packed_{IMG_WIDTH}x{IMG_HEIGHT}")
+    lock_path = os.path.join(dataset_dir, ".packed_build.lock")
+    with _PackBuildLock(lock_path):
+        manifest_p = f"{store_prefix}.manifest.json"
+        has_all = all(
+            os.path.isfile(f"{store_prefix}{ext}")
+            for ext in (".bin", ".offsets.npy", ".paths.json")
+        )
+        manifest_ok = True
+        if has_all and os.path.isfile(manifest_p):
+            try:
+                with open(manifest_p, "r", encoding="utf-8") as mf:
+                    man = json.load(mf)
+                manifest_ok = (
+                    int(man.get("blob_bytes", -1)) == os.path.getsize(f"{store_prefix}.bin")
+                    and man.get("offsets_sha256") == file_sha256(f"{store_prefix}.offsets.npy")
+                    and man.get("paths_sha256") == file_sha256(f"{store_prefix}.paths.json")
+                )
+            except (OSError, ValueError, json.JSONDecodeError):
+                manifest_ok = False
+        if has_all and manifest_ok:
+            packed = ReadOnlyPackedStore(store_prefix)
+            valid_paths = set(packed.path_to_idx.keys())
+        else:
+            with open(f"{store_prefix}.paths.json", "r", encoding="utf-8") as f:
+                valid_paths = set(json.load(f))
+            packed = PackedJpegStore(images_dir, sorted(valid_paths), None, store_prefix)
+    keep = df["image_path"].isin(valid_paths)
+    for col in ("stack_path_1", "stack_path_2"):
+        if col in df.columns:
+            keep = keep & df[col].isin(valid_paths)
+    df = df[keep].reset_index(drop=True)
     ds = DrivingDataset(df, augment=False, packed_store=packed, return_next=False)
 
     sf_cfg = SafetyFieldConfig(
@@ -170,8 +204,6 @@ def main():
                 eligible += 1
                 if sel["brake"]:
                     brakes += 1
-            else:
-                eligible += 1
         n = len(sample)
         mean = lambda a: float(np.mean(a)) if a else float("nan")
         rate = brakes / max(eligible, 1)

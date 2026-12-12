@@ -63,8 +63,12 @@ def test_p4_1_drivable_road_edge_extraction():
         probs, wp_lat_m, norm_line, lat_g, fwd_g, g_mask,
     )
     obs_idx = obs_m[0] > 0.5
-    check("近中场有效地面带观测到真实路缘 (obs_mask > 0)",
-          int(obs_idx.sum()) >= 3 and int((obs_m[1] > 0.5).sum()) == 0,
+    fb_c, fb_hw = cw5.build_corridor_pseudo_targets(wp_lat_m[1:2], norm_line[1:2])
+    check("近中场有效地面带观测到真实路缘，无观测样本精确回退伪标签",
+          int(obs_idx.sum()) >= 3
+          and int((obs_m[1] > 0.5).sum()) == 0
+          and bool(torch.allclose(gt_c[1:2], fb_c, atol=1e-5))
+          and bool(torch.allclose(gt_hw[1:2], fb_hw, atol=1e-5)),
           f"obs0={int(obs_idx.sum())}, obs1={int((obs_m[1] > 0.5).sum())}")
     c_err = float((gt_c[0, obs_idx] - 3.0).abs().max().item()) if obs_idx.any() else 999.0
     hw_err = float((gt_hw[0, obs_idx] - 4.0).abs().max().item()) if obs_idx.any() else 999.0
@@ -76,9 +80,12 @@ def test_p4_1_drivable_road_edge_extraction():
     pred_w = torch.full((2, 9), 4.5, requires_grad=True)
     pt_w = torch.where(obs_m > 0.5, 1.0, 0.35)
     loss = cw5.corridor_loss(pred_c, pred_w, gt_c, gt_hw, torch.ones(2), point_weights=pt_w)
+    loss_alt = cw5.corridor_loss(pred_c.detach(), pred_w.detach(), gt_c, gt_hw, torch.ones(2), point_weights=torch.full_like(pt_w, 0.1) + torch.eye(2, 9))
     loss.backward()
-    check("带逐点路缘权重的 corridor_loss 可微且有限",
-          bool(torch.isfinite(loss)) and pred_c.grad is not None and pred_w.grad is not None)
+    check("带逐点路缘权重的 corridor_loss 可微、有限且随权重变化",
+          bool(torch.isfinite(loss))
+          and pred_c.grad is not None and pred_w.grad is not None
+          and abs(float(loss.item()) - float(loss_alt.item())) > 1e-4)
 
 
 def test_p4_2_drive_v5_dual_loop():
@@ -115,14 +122,32 @@ def test_p4_2_drive_v5_dual_loop():
         check("后台慢环完成走廊推演并更新非过期快照",
               got is not None and not got["stale"] and got["idx"] >= 0)
 
-        expired = planner.get_plan(now=got["ts"] + 1.0)
-        check("超时计划自动衰减风险并置 stale=True 防粘滞",
-              expired["stale"] is True and expired["brake"] is False)
+        expired_mid = planner.get_plan(now=got["ts"] + 0.45)
+        expired_full = planner.get_plan(now=got["ts"] + 1.0)
+        check("超时计划按 age 线性衰减风险并在 2*max_age_s 归零且置 stale=True",
+              expired_mid["stale"] is True and expired_mid["brake"] is False
+              and expired_mid["risk"] <= got["risk"] + 1e-9
+              and expired_full["stale"] is True and expired_full["brake"] is False
+              and expired_full["risk"] == 0.0)
 
+        # stale 高风险计划不得预热 FastActorV5 的 EMA 或刹车锁存器
+        actor_clean = drive_v5.FastActorV5(ema_alpha=0.5, brake_threshold=0.60, min_brake_speed=5.0)
+        _s_st, t_st, info_st = actor_clean.apply(0.1, 0.4, speed=25.0, plan={"risk": 0.9, "brake": True, "steer_traj": 0.0, "stale": True})
+        _s_low, t_low, info_low = actor_clean.apply(0.1, 0.4, speed=25.0, plan={"risk": 0.1, "brake": False, "steer_traj": 0.0, "stale": False})
         s_ok, t_ok, info_ok = actor.apply(0.1, 0.4, speed=25.0, plan={"risk": 0.9, "brake": True, "steer_traj": -0.2, "stale": False})
-        s_st, t_st, info_st = actor.apply(0.1, 0.4, speed=25.0, plan={"risk": 0.9, "brake": True, "steer_traj": 0.0, "stale": True})
-        check("FastActorV5 在有效高风险计划下制动，在 stale 计划下不误刹",
-              t_ok < 0.0 and info_ok["intervened"] is True and t_st == 0.4 and info_st["intervened"] is False)
+        check("FastActorV5 在 stale 下不预热锁存器，在有效高风险下制动",
+              t_st == 0.4 and info_st["intervened"] is False and info_st["ema_risk"] == 0.0
+              and t_low == 0.4 and info_low["intervened"] is False
+              and t_ok < 0.0 and info_ok["intervened"] is True)
+
+        # 异常保活检查：传入坏张量触发异常后，后台线程不退出且能继续处理后续有效请求
+        planner.submit(torch.zeros(1, 7), torch.zeros(1, 2), trajs, conf, speed=25.0)
+        time.sleep(0.08)
+        planner.submit(torch.zeros(1, 256), torch.zeros(1, 2), trajs, conf, speed=25.0)
+        time.sleep(0.08)
+        after_err = planner.get_plan()
+        check("SlowPlannerV5 非 OOM 异常记录且线程保活继续处理后续请求",
+              planner.worker_errors >= 1 and not after_err["stale"])
     finally:
         stopped = planner.stop(timeout=2.0)
         check("SlowPlannerV5 优雅停止", stopped)
