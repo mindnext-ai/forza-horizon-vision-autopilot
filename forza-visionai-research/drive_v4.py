@@ -39,6 +39,7 @@ import numpy as np
 import torch
 from windows_capture import Frame, InternalCaptureControl, WindowsCapture
 
+from ckpt_utils import load_checkpoint_state_dict, select_checkpoint
 from model_v4 import DrivingNetV4
 from pipeline_v3 import DrivingPipelineV3, PipelineConfig
 from safety_v3 import BlueLineConfig
@@ -509,26 +510,6 @@ def resolve_cam_calib(cam_save: str = "", cam_height=None, cam_back=None,
     return validate_cam_calib(cam, strict=True)
 
 
-def load_checkpoint_state_dict(ckpt_path: str, device="cpu",
-                               allow_unsafe_pickle: bool = False) -> dict:
-    """安全加载权重 state_dict：默认强制 weights_only=True，拒绝不安全 pickle 回退。"""
-    try:
-        sd = torch.load(ckpt_path, map_location=device, weights_only=True)
-    except Exception as exc:
-        if not allow_unsafe_pickle:
-            raise RuntimeError(
-                f"拒绝以非 weights_only 模式加载权重 {ckpt_path}；"
-                f"若确认文件来源可信，请显式传入 --allow-unsafe-pickle"
-            ) from exc
-        print(f"[警告] 已显式开启 --allow-unsafe-pickle，回退 weights_only=False 加载: {ckpt_path}")
-        sd = torch.load(ckpt_path, map_location=device, weights_only=False)
-    if isinstance(sd, dict) and "model_state_dict" in sd:
-        sd = sd["model_state_dict"]
-    if not isinstance(sd, dict):
-        raise RuntimeError(f"权重文件内容不是有效的 state_dict 字典: {ckpt_path}")
-    return sd
-
-
 def build_gradcam_isolated(model: DrivingNetV4, device):
     """构建独立于主模型的 Grad-CAM 模型副本，避免反向/hook 污染主线程监视器。"""
     cam_model = DrivingNetV4(
@@ -542,44 +523,6 @@ def build_gradcam_isolated(model: DrivingNetV4, device):
     cam_model.load_state_dict(model.state_dict())
     cam_model.eval()
     return cam_model, GradCAM(cam_model, cam_model.conv[7], head="line")
-
-
-def select_checkpoint(model_dir: str, model_file: str = None):
-    """从 model_dir 选出权重文件，返回 (ckpt_path_or_None, has_best_hint)。
-
-    按 v4 -> v3 -> 原版顺序优先匹配带数字后缀的最大 epoch 权重；
-    忽略 model_v4_best.pt / model_v4_stopped.pt 等非数字文件名，避免正则崩溃，
-    仅当目录中不存在数字编号权重时才回退到 best / stopped。
-    """
-    if model_file:
-        return os.path.join(model_dir, model_file), False
-    if not os.path.isdir(model_dir):
-        return None, False
-    files = [
-        os.path.basename(p)
-        for p in glob.glob(os.path.join(model_dir, "model*.pt"))
-        if os.path.isfile(p)
-    ]
-    groups = [
-        (r"^model_v4_(\d+)\.pt$", ["model_v4_best.pt", "model_v4_stopped.pt"]),
-        (r"^model_v3_(\d+)\.pt$", ["model_v3_best.pt"]),
-        (r"^model_(\d+)\.pt$", ["model_best.pt"]),
-    ]
-    for pat, fallbacks in groups:
-        rx = re.compile(pat)
-        numbered = []
-        for fname in files:
-            m = rx.match(fname)
-            if m:
-                numbered.append((int(m.group(1)), fname))
-        if numbered:
-            _, best_num_fname = max(numbered, key=lambda item: item[0])
-            has_best = any(fb.endswith("_best.pt") and fb in files for fb in fallbacks)
-            return os.path.join(model_dir, best_num_fname), has_best
-        for fb in fallbacks:
-            if fb in files:
-                return os.path.join(model_dir, fb), False
-    return None, False
 
 
 def telemetry_loop(ip, port, state: SharedState):

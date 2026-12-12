@@ -211,8 +211,8 @@ def test_model_v4_e2e():
                       n_waypoints=9, n_slip_outputs=6).to(device).eval()
 
     legacy = os.path.join(ROOT, "data", "models", "run", "model_30.pt")
-    check("原版权重存在", os.path.isfile(legacy), legacy)
     if os.path.isfile(legacy):
+        check("原版权重存在", True, legacy)
         res = m4.load_original_weights(legacy, device=device)
         m3.load_original_weights(legacy, device=device)
         allowed = ("cbam.", "vla.", "vla_attn.", "candidate_head.",
@@ -221,6 +221,10 @@ def test_model_v4_e2e():
         check("原版权重完整加载（V4 新增模块除外）",
               res["ok"] and not bad_missing and not res["unexpected"],
               f"missing={len(res['missing'])} unexpected={len(res['unexpected'])}")
+    elif os.environ.get("CI") == "true":
+        print("  [SKIP] CI 环境不含本地原版权重 model_30.pt")
+    else:
+        check("原版权重存在", False, legacy)
 
     img = torch.rand(1, 9, 180, 320, device=device)
     state = torch.tensor([[0.3, 0.0, 0.0]], device=device)

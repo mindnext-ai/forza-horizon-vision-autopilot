@@ -44,6 +44,11 @@ class SafetyFieldConfig:
     steer_from_traj_fwd_m: float = 8.0
     max_risk: float = 1.0
 
+    @classmethod
+    def for_calibrated_multimodal(cls, conf_weight: float = 0.08) -> "SafetyFieldConfig":
+        """返回启用多模态校准置信度权重 Preset（默认配置保持 conf_weight=0.0 兼容旧权重）。"""
+        return cls(conf_weight=float(conf_weight))
+
 
 def _finite(x: float, fallback: float = 0.0) -> float:
     return float(x) if np.isfinite(x) else fallback

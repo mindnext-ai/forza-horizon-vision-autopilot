@@ -505,17 +505,36 @@ class PackedJpegStore:
             _ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])
             return buf.tobytes()
 
+        pid = os.getpid()
+        tmp_blob = f"{self.blob_path}.{pid}.tmp"
+        tmp_offsets = f"{offsets_path}.{pid}.tmp"
+        tmp_paths = f"{paths_path}.{pid}.tmp"
         offsets = np.zeros(n + 1, dtype=np.int64)
-        with open(self.blob_path, "wb") as blob, ThreadPoolExecutor(max_workers=1) as ex:
-            for i, data in enumerate(ex.map(encode, unique_paths)):
-                blob.write(data)
-                offsets[i + 1] = offsets[i] + len(data)
-                if (i + 1) % 10000 == 0 or i + 1 == n:
-                    print(f"  打包: {i + 1}/{n}")
-        np.save(offsets_path, offsets)
-        with open(paths_path, "w", encoding="utf-8") as f:
-            json.dump(unique_paths, f)
-        self.offsets = offsets
+        try:
+            with open(tmp_blob, "wb") as blob, ThreadPoolExecutor(max_workers=1) as ex:
+                for i, data in enumerate(ex.map(encode, unique_paths)):
+                    blob.write(data)
+                    offsets[i + 1] = offsets[i] + len(data)
+                    if (i + 1) % 10000 == 0 or i + 1 == n:
+                        print(f"  打包: {i + 1}/{n}")
+            if int(offsets[-1]) != os.path.getsize(tmp_blob):
+                raise RuntimeError("打包图像库大小校验不一致，中止发布")
+            with open(tmp_offsets, "wb") as f:
+                np.save(f, offsets)
+            with open(tmp_paths, "w", encoding="utf-8") as f:
+                json.dump(unique_paths, f)
+            os.replace(tmp_blob, self.blob_path)
+            os.replace(tmp_offsets, offsets_path)
+            os.replace(tmp_paths, paths_path)
+            self.offsets = offsets
+        except BaseException:
+            for p_tmp in (tmp_blob, tmp_offsets, tmp_paths):
+                if os.path.exists(p_tmp):
+                    try:
+                        os.remove(p_tmp)
+                    except OSError:
+                        pass
+            raise
 
     def __getstate__(self):
         d = self.__dict__.copy()
