@@ -5,6 +5,7 @@
     python code-review/test_p2_training_and_fov.py
 """
 
+import argparse
 import gc
 import json
 import math
@@ -28,6 +29,7 @@ if SRC not in sys.path:
 
 import depth_v4
 import drivable_v4
+import eval_p2_calibration
 import train_depth_v4
 import train_fh6
 import train_v4 as t4
@@ -36,6 +38,7 @@ from vehicle_geometry import box_to_ground, focal_length_px
 
 PASS = 0
 FAIL = 0
+SKIP = 0
 
 
 def check(name, cond, detail=""):
@@ -147,9 +150,10 @@ def test_p2_1_status_server_and_ui():
                   not os.path.exists(state.status_path) and snap["phase"] == "init")
             check("GET / 返回监控页 HTML", "V4 多场景训练监控" in html)
 
-            # 并发高频 update + 并发 GET，各 30 次无竞态无异常
+            # 并发高频 update + 并发 GET，各 30 次无竞态无异常且观测到动态进度更新
             errors = []
-            stop_ev = threading.Event()
+            steps_seen = []
+            seen_lock = threading.Lock()
 
             def writer():
                 try:
@@ -160,8 +164,6 @@ def test_p2_1_status_server_and_ui():
                         time.sleep(0.002)
                 except Exception as exc:
                     errors.append(f"writer: {exc}")
-                finally:
-                    stop_ev.set()
 
             def reader():
                 try:
@@ -172,6 +174,8 @@ def test_p2_1_status_server_and_ui():
                             data = json.loads(resp.read().decode("utf-8"))
                             if "phase" not in data:
                                 errors.append("missing phase")
+                            with seen_lock:
+                                steps_seen.append(int(data.get("step") or 0))
                 except Exception as exc:
                     errors.append(f"reader: {exc}")
 
@@ -184,9 +188,38 @@ def test_p2_1_status_server_and_ui():
             t_w.join(timeout=10)
             t_r1.join(timeout=10)
             t_r2.join(timeout=10)
+            with urllib.request.urlopen(f"{base_url}/api/status", timeout=3) as r:
+                final_snap = json.loads(r.read().decode("utf-8"))
             check("并发写状态与 HTTP GET 轮询零竞态", not errors, str(errors))
+            check("并发与终态快照观测到最新步数/数值更新",
+                  any(s > 0 for s in steps_seen)
+                  and final_snap.get("step") == 40
+                  and final_snap.get("phase") == "training"
+                  and abs(float(final_snap.get("val_steer_mae", 0.0)) - 0.1234) < 1e-6,
+                  f"max_seen={max(steps_seen) if steps_seen else None}, final={final_snap}")
+
+            # 原子保存权重且不留 .tmp；目录独占锁防并发冲突
+            dummy_m = torch.nn.Linear(4, 2)
+            ckpt_p = state.save_model(dummy_m, "atomic_test.pt")
+            tmp_left = [fn for fn in os.listdir(td) if ".tmp" in fn]
+            sd_loaded = torch.load(ckpt_p, map_location="cpu", weights_only=True)
+            check("RunState.save_model 原子保存且无 .tmp 残留",
+                  os.path.isfile(ckpt_p) and not tmp_left and "weight" in sd_loaded)
         finally:
             srv.stop()
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td_lock:
+        lock1 = train_fh6.OutputDirLock(td_lock)
+        second_blocked = False
+        try:
+            train_fh6.OutputDirLock(td_lock)
+        except RuntimeError:
+            second_blocked = True
+        finally:
+            lock1.release()
+        lock2 = train_fh6.OutputDirLock(td_lock)
+        lock2.release()
+        check("OutputDirLock 阻止同目录二次并发启动并在释放后可重入", second_blocked)
 
 
 def test_p2_2_packed_store_and_multi_dataset():
@@ -248,14 +281,63 @@ def test_p2_2_packed_store_and_multi_dataset():
         del roundtrip, multi, b60, b20
         gc.collect()
 
+        # 过期 index_clean.csv (index.csv mtime 更新) 自动回退 index.csv
+        raw_csv_60 = os.path.join(d60, "index.csv")
+        clean_csv_60 = os.path.join(d60, "index_clean.csv")
+        t_clean = os.path.getmtime(clean_csv_60)
+        os.utime(raw_csv_60, (t_clean + 5.0, t_clean + 5.0))
+        check("过期 index_clean.csv 在 3 个解析器中均告警回退 index.csv",
+              os.path.basename(train_fh6.resolve_index_path(d60, "auto")) == "index.csv"
+              and os.path.basename(train_depth_v4.resolve_index_path(d60, "auto")) == "index.csv"
+              and os.path.basename(drivable_v4.resolve_index_path(d60, "auto")) == "index.csv")
+
+        # 损坏/截断 .bin 时 ReadOnlyPackedStore 抛出 ValueError
+        with open(bin60, "r+b") as bf:
+            bf.truncate(max(1, os.path.getsize(bin60) - 8))
+        bad_pack_rejected = False
+        try:
+            train_fh6.ReadOnlyPackedStore(os.path.join(d60, f"images_packed_{t4.IMG_WIDTH}x{t4.IMG_HEIGHT}"))
+        except ValueError:
+            bad_pack_rejected = True
+        check("ReadOnlyPackedStore 截断损坏文件时拒绝加载并抛 ValueError", bad_pack_rejected)
+
+        # frame_index 缺帧时 align_temporal_columns_by_frame_index 精确对齐而不行级错位
+        # 对 20fps 数据集 (stride=2, line_f0=round(0.5*21.28)=11)：保留除 frame_index=4 外的行
+        raw_df20 = pd.read_csv(os.path.join(d20, "index.csv"))
+        gapped_df = raw_df20[raw_df20["frame_index"] != 4].reset_index(drop=True)
+        gapped_df["throttle"] = gapped_df["accel"] - gapped_df["brake"]
+        gapped_df["slip_front"] = 0.0
+        gapped_df["slip_rear"] = 0.0
+        aligned = train_fh6.align_temporal_columns_by_frame_index(gapped_df, fps=21.28)
+        row_fi5 = aligned[aligned["frame_index"] == 5].iloc[0]
+        row_fi6 = aligned[aligned["frame_index"] == 6].iloc[0]
+        check("删去离散帧后 prev_throttle 与 stack_path_1 按 frame_index 精确对齐/回退",
+              float(row_fi5["prev_throttle"]) == 0.0
+              and row_fi6["stack_path_1"] == row_fi6["image_path"],
+              f"fi5_prev={row_fi5['prev_throttle']}, fi6_stack1={row_fi6['stack_path_1']}")
+
     model = DrivingNetV4(n_line_outputs=3, frame_stack=3, n_waypoints=9, n_slip_outputs=6)
     n_tog = train_fh6.set_backbone_frozen(model, True)
     conv_frozen = all(not p.requires_grad for n, p in model.named_parameters() if n.startswith("conv."))
     head_active = any(p.requires_grad for n, p in model.named_parameters() if not n.startswith("conv."))
     check("set_backbone_frozen(True) 仅冻结 conv.*", n_tog > 0 and conv_frozen and head_active)
+
+    bn0 = next(m for m in model.conv.modules() if isinstance(m, torch.nn.modules.batchnorm._BatchNorm))
+    rm_before = bn0.running_mean.clone()
+    model.train(True)  # 模拟 run_epoch 的 model.train(True)
+    with torch.no_grad():
+        model(torch.randn(2, 9, 180, 320), torch.zeros(2, 3))
+    bn_locked = bool(torch.equal(bn0.running_mean, rm_before))
+    check("冻结期间即使调用 model.train(True) 仍锁定 BatchNorm running stats", bn_locked)
+
     train_fh6.set_backbone_frozen(model, False)
     conv_unfrozen = all(p.requires_grad for n, p in model.named_parameters() if n.startswith("conv."))
-    check("set_backbone_frozen(False) 完整解冻 conv.*", conv_unfrozen)
+    model.train(True)
+    with torch.no_grad():
+        model(torch.randn(2, 9, 180, 320), torch.zeros(2, 3))
+    bn_updated = not bool(torch.equal(bn0.running_mean, rm_before))
+    check("set_backbone_frozen(False) 完整解冻 conv.* 并恢复 BN 更新",
+          conv_unfrozen and bn_updated)
 
 
 def test_p2_3_horizontal_fov_and_pick_ckpt():
@@ -305,15 +387,43 @@ def test_p2_3_horizontal_fov_and_pick_ckpt():
               os.path.basename(p1) == "model_v4_10.pt" and os.path.basename(p2) == "model_v4_10.pt",
               f"got {(os.path.basename(p1), os.path.basename(p2))}")
 
-        with tempfile.TemporaryDirectory() as td2:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td2:
             with open(os.path.join(td2, "model_v4_best.pt"), "wb") as f:
                 f.write(b"x")
             check("仅含 best 检查点时安全回退 model_v4_best.pt",
                   os.path.basename(train_depth_v4.pick_model_file(td2, None)) == "model_v4_best.pt"
                   and os.path.basename(drivable_v4.pick_model_file(td2, None)) == "model_v4_best.pt")
 
+    # drivable_v4 非法/全留出 val_sessions 保护
+    df_split = pd.DataFrame({
+        "session": ["s1"] * 10 + ["s2"] * 10,
+        "frame_index": list(range(10)) + list(range(10)),
+    })
+    bad_missing = bad_all = False
+    try:
+        drivable_v4.split_train_val_df(df_split, val_sessions_str="nonexistent")
+    except ValueError:
+        bad_missing = True
+    try:
+        drivable_v4.split_train_val_df(df_split, val_sessions_str="s1,s2")
+    except ValueError:
+        bad_all = True
+    check("drivable_v4.split_train_val_df 拒绝不存在或全留出会话", bad_missing and bad_all)
 
-def test_p2_4_retrained_heads_smoke():
+    # eval_p2_calibration 双向 KL 区分与样本内归一化相关性
+    conf_t = torch.tensor([[3.0, 0.0, -1.0], [1.0, 2.0, -2.0]], dtype=torch.float32)
+    d_t = torch.tensor([[0.1, 1.5, 3.0], [1.0, 0.2, 4.0]], dtype=torch.float32)
+    cal = eval_p2_calibration.compute_calibration_metrics(
+        conf_t, d_t, [1.0, 1.0], top1_m=0.5, mean_m=1.5, oracle_m=0.4)
+    check("eval_p2_calibration 区分双向 KL 且样本内归一化 Spearman=1.0",
+          "kl_q_to_p_t2" in cal and "kl_p_to_q_t2" in cal
+          and cal["kl_q_to_p_t2"] != cal["kl_p_to_q_t2"]
+          and cal["within_sample_norm_spearman"] > 0.99,
+          f"cal={cal}")
+
+
+def test_p2_4_retrained_heads_smoke(require_weights=False):
+    global SKIP
     print("[P2-4] 重训后水平 FOV 辅助头元数据与前向冒烟")
     depth_pt = os.path.join(ROOT, "data", "models", "run_depth", "depth_head.pt")
     depth_meta_p = os.path.join(ROOT, "data", "models", "run_depth", "depth_train_meta.json")
@@ -322,7 +432,11 @@ def test_p2_4_retrained_heads_smoke():
 
     if not (os.path.isfile(depth_pt) and os.path.isfile(depth_meta_p)
             and os.path.isfile(driv_pt) and os.path.isfile(driv_meta_p)):
-        print("  [SKIP] 尚未生成完整 P2 辅助头权重/元数据")
+        if require_weights:
+            check("重训后 P2 辅助头权重与元数据存在", False, "缺少必需权重或元数据")
+        else:
+            SKIP += 1
+            print("  [SKIP] 尚未生成完整 P2 辅助头权重/元数据（传入 --require-weights 可强制失败）")
         return
 
     with open(depth_meta_p, encoding="utf-8") as f:
@@ -356,11 +470,17 @@ def test_p2_4_retrained_heads_smoke():
 
 
 def main():
+    p = argparse.ArgumentParser(description="P2 专项回归测试")
+    p.add_argument("--require-weights", action="store_true",
+                   help="若缺少重训后的辅助头权重/元数据则直接判 FAIL（等价 REQUIRE_P2_WEIGHTS=1）")
+    args = p.parse_args()
+    req = args.require_weights or os.environ.get("REQUIRE_P2_WEIGHTS") == "1"
+
     test_p2_1_status_server_and_ui()
     test_p2_2_packed_store_and_multi_dataset()
     test_p2_3_horizontal_fov_and_pick_ckpt()
-    test_p2_4_retrained_heads_smoke()
-    print(f"\nP2 测试总计: {PASS} 通过, {FAIL} 失败")
+    test_p2_4_retrained_heads_smoke(require_weights=req)
+    print(f"\nP2 测试总计: {PASS} 通过, {SKIP} 跳过, {FAIL} 失败")
     return 0 if FAIL == 0 else 1
 
 

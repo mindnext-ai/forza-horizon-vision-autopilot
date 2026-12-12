@@ -56,11 +56,27 @@ def parse_args():
 
 
 def resolve_index_path(dataset_dir, index_file="auto"):
+    """auto 模式下优先选用最新且非空的 index_clean.csv，若已过期则告警回退 index.csv。"""
     if index_file == "auto":
         clean_path = os.path.join(dataset_dir, "index_clean.csv")
+        raw_path = os.path.join(dataset_dir, "index.csv")
         if os.path.isfile(clean_path):
+            clean_empty = os.path.getsize(clean_path) == 0
+            stale = (
+                os.path.isfile(raw_path)
+                and os.path.getmtime(raw_path) > os.path.getmtime(clean_path)
+            )
+            if not clean_empty and not stale:
+                return clean_path
+            reason = "为空" if clean_empty else "早于 index.csv（可能已追加新帧）"
+            print(
+                f"[警告] {clean_path} {reason}，自动回退使用 {raw_path}；建议重跑 filter_ood_frames.py",
+                flush=True,
+            )
+            if os.path.isfile(raw_path):
+                return raw_path
             return clean_path
-        return os.path.join(dataset_dir, "index.csv")
+        return raw_path
     return index_file if os.path.isabs(index_file) else os.path.join(dataset_dir, index_file)
 
 

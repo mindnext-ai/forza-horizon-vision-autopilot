@@ -9,8 +9,8 @@
 输出每个模型在相同 FH4/FH6 验证集上的:
   - val_loss, val_steer_mae, val_throttle_mae
   - 候选轨迹 Top-1 置信度 ADE / K=8 均值 ADE / Oracle 最优 ADE（米）
-  - softmax(conf) 与 -d 的样本内平均 Spearman 相关系数 & 全局相关系数
-  - 后验最优温度 T 与 KL(log_softmax(conf) || softmax(-d * T))
+  - softmax(conf) 与 -d 的样本内 Spearman 相关系数（均值、中位数及样本内归一化相关）
+  - 温度搜索下的双向 KL 散度：KL(q ‖ p)（与训练损失同向）与 KL(p ‖ q)（正向 KL）
 
 用法:
     python eval_p2_calibration.py
@@ -56,6 +56,57 @@ def spearman_1d(x: np.ndarray, y: np.ndarray) -> float:
     if denom <= 1e-12:
         return 0.0
     return float(np.sum(rx * ry) / denom)
+
+
+def compute_calibration_metrics(conf_t: torch.Tensor, d_t: torch.Tensor,
+                                sample_spearmans: list,
+                                top1_m: float, mean_m: float, oracle_m: float) -> dict:
+    """汇总置信度排序相关性与双向 KL 温度校准指标（显式区分 KL(q‖p) 与 KL(p‖q)）。"""
+    p = torch.softmax(conf_t, dim=1)
+    log_p = F.log_softmax(conf_t, dim=1)
+    best_temp_qp, best_kl_qp, kl_qp_t2 = None, float("inf"), None
+    best_temp_pq, best_kl_pq, kl_pq_t2 = None, float("inf"), None
+    for temp in (0.5, 1.0, 2.0, 4.0, 8.0, 16.0):
+        q = torch.softmax(-d_t * temp, dim=1)
+        # F.kl_div(log_p, q) = sum q * (log q - log p) = KL(q || p)，与训练损失同向
+        kl_qp = float(F.kl_div(log_p, q, reduction="batchmean").item())
+        # 正向 KL(p || q) = sum p * (log p - log q)
+        kl_pq = float((p * (log_p - torch.log(q.clamp_min(1e-12)))).sum(dim=1).mean().item())
+        if abs(temp - 2.0) < 1e-6:
+            kl_qp_t2 = kl_qp
+            kl_pq_t2 = kl_pq
+        if kl_qp < best_kl_qp:
+            best_kl_qp = kl_qp
+            best_temp_qp = temp
+        if kl_pq < best_kl_pq:
+            best_kl_pq = kl_pq
+            best_temp_pq = temp
+
+    # 样本内零均值归一化后算跨样本 Spearman，避免直道/弯道绝对尺度混淆排序相关
+    p_np = p.numpy()
+    nd_np = (-d_t).numpy()
+    p_norm = (p_np - p_np.mean(axis=1, keepdims=True)) / np.maximum(
+        p_np.std(axis=1, keepdims=True), 1e-12)
+    nd_norm = (nd_np - nd_np.mean(axis=1, keepdims=True)) / np.maximum(
+        nd_np.std(axis=1, keepdims=True), 1e-12)
+    return {
+        "n_wp_samples": int(conf_t.shape[0]),
+        "top1_ade_m": round(top1_m, 3),
+        "mean_ade_m": round(mean_m, 3),
+        "oracle_ade_m": round(oracle_m, 3),
+        "top1_vs_mean_improve_pct": round(
+            (mean_m - top1_m) / max(mean_m, 1e-6) * 100.0, 2),
+        "sample_spearman_mean": round(float(np.mean(sample_spearmans)), 4),
+        "sample_spearman_median": round(float(np.median(sample_spearmans)), 4),
+        "within_sample_norm_spearman": round(
+            spearman_1d(p_norm.reshape(-1), nd_norm.reshape(-1)), 4),
+        "kl_q_to_p_t2": round(kl_qp_t2, 4) if kl_qp_t2 is not None else None,
+        "best_temp_q_to_p": best_temp_qp,
+        "best_kl_q_to_p": round(best_kl_qp, 4),
+        "kl_p_to_q_t2": round(kl_pq_t2, 4) if kl_pq_t2 is not None else None,
+        "best_temp_p_to_q": best_temp_pq,
+        "best_kl_p_to_q": round(best_kl_pq, 4),
+    }
 
 
 def eval_checkpoint(ckpt_path: str, val_bundles: list, device: torch.device,
@@ -130,31 +181,9 @@ def eval_checkpoint(ckpt_path: str, val_bundles: list, device: torch.device,
             oracle_m = float(np.mean(np.concatenate(oracle_ades)))
             conf_t = torch.cat(all_conf_chunks, dim=0)
             d_t = torch.cat(all_d_chunks, dim=0)
-            log_p = F.log_softmax(conf_t, dim=1)
-            best_temp, best_kl, kl_t2 = None, float("inf"), None
-            for temp in (0.5, 1.0, 2.0, 4.0, 8.0, 16.0):
-                q = torch.softmax(-d_t * temp, dim=1)
-                kl = float(F.kl_div(log_p, q, reduction="batchmean").item())
-                if abs(temp - 2.0) < 1e-6:
-                    kl_t2 = kl
-                if kl < best_kl:
-                    best_kl = kl
-                    best_temp = temp
-            p_flat = torch.softmax(conf_t, dim=1).numpy().reshape(-1)
-            nd_flat = (-d_t).numpy().reshape(-1)
-            calib = {
-                "n_wp_samples": int(conf_t.shape[0]),
-                "top1_ade_m": round(top1_m, 3),
-                "mean_ade_m": round(mean_m, 3),
-                "oracle_ade_m": round(oracle_m, 3),
-                "top1_vs_mean_improve_pct": round(
-                    (mean_m - top1_m) / max(mean_m, 1e-6) * 100.0, 2),
-                "sample_spearman_mean": round(float(np.mean(sample_spearmans)), 4),
-                "global_spearman": round(spearman_1d(p_flat, nd_flat), 4),
-                "kl_t2": round(kl_t2, 4) if kl_t2 is not None else None,
-                "best_temp": best_temp,
-                "best_kl": round(best_kl, 4),
-            }
+            calib = compute_calibration_metrics(
+                conf_t, d_t, sample_spearmans, top1_m, mean_m, oracle_m
+            )
 
         out["datasets"][b["name"]] = {
             "val_loss": round(float(vloss), 4),
@@ -209,7 +238,9 @@ def main():
                 f"ADE(top1/mean/oracle)={c.get('top1_ade_m')}/{c.get('mean_ade_m')}/{c.get('oracle_ade_m')}m "
                 f"improve={c.get('top1_vs_mean_improve_pct')}% "
                 f"spearman={c.get('sample_spearman_mean')} "
-                f"kl_t2={c.get('kl_t2')} bestT={c.get('best_temp')}"
+                f"norm_sp={c.get('within_sample_norm_spearman')} "
+                f"kl_qp_t2={c.get('kl_q_to_p_t2')} bestT_qp={c.get('best_temp_q_to_p')} "
+                f"kl_pq_t2={c.get('kl_p_to_q_t2')} bestT_pq={c.get('best_temp_p_to_q')}"
             )
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out_json)), exist_ok=True)

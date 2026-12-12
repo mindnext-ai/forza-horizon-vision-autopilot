@@ -107,12 +107,71 @@ class DrivingNetV4Drivable(DrivingNetV4):
 # ---------------- 训练 ----------------
 
 def resolve_index_path(dataset_dir, index_file="auto"):
+    """auto 模式下优先选用最新且非空的 index_clean.csv，若已过期则告警回退 index.csv。"""
     if index_file == "auto":
         clean_path = os.path.join(dataset_dir, "index_clean.csv")
+        raw_path = os.path.join(dataset_dir, "index.csv")
         if os.path.isfile(clean_path):
+            clean_empty = os.path.getsize(clean_path) == 0
+            stale = (
+                os.path.isfile(raw_path)
+                and os.path.getmtime(raw_path) > os.path.getmtime(clean_path)
+            )
+            if not clean_empty and not stale:
+                return clean_path
+            reason = "为空" if clean_empty else "早于 index.csv（可能已追加新帧）"
+            print(
+                f"[警告] {clean_path} {reason}，自动回退使用 {raw_path}；建议重跑 filter_ood_frames.py",
+                flush=True,
+            )
+            if os.path.isfile(raw_path):
+                return raw_path
             return clean_path
-        return os.path.join(dataset_dir, "index.csv")
+        return raw_path
     return index_file if os.path.isabs(index_file) else os.path.join(dataset_dir, index_file)
+
+
+def split_train_val_df(df, val_sessions_str="", val_frac=0.15, gap_frac=0.02):
+    """按 --val-sessions 或 per-session 时间尾部切分训练/验证集，严格拒绝空分区。"""
+    val_sessions = {s.strip() for s in str(val_sessions_str).split(",") if s.strip()}
+    if val_sessions:
+        avail = set(df["session"].unique())
+        missing = sorted(val_sessions - avail)
+        if missing:
+            raise ValueError(f"--val-sessions 包含不存在的会话: {missing}")
+        train_df = df[~df["session"].isin(val_sessions)]
+        val_df = df[df["session"].isin(val_sessions)]
+        if len(train_df) == 0 or len(val_df) == 0:
+            raise ValueError(
+                f"--val-sessions 导致训练或验证集为空 (train={len(train_df)}, val={len(val_df)})"
+            )
+        return train_df, val_df, "session_holdout", val_sessions
+
+    tr_parts, va_parts = [], []
+    for _s, g in df.groupby("session", sort=False):
+        g = g.sort_values("frame_index")
+        n = len(g)
+        if n < 3:
+            raise ValueError(f"会话 {_s!r} 样本数过少 ({n})，无法按尾部留出切分")
+        val_n = max(1, int(n * val_frac))
+        gap_n = max(1, int(n * gap_frac))
+        tr_end = n - val_n - gap_n
+        if tr_end < 1:
+            tr_end = max(1, n - val_n)
+        val_start = max(tr_end + gap_n, n - val_n)
+        if val_start >= n:
+            val_start = n - 1
+        tr_parts.append(g.iloc[:tr_end])
+        va_parts.append(g.iloc[val_start:])
+    if not tr_parts or not va_parts:
+        raise ValueError("数据集为空，无法切分训练与验证集")
+    train_df = pd.concat(tr_parts, ignore_index=True)
+    val_df = pd.concat(va_parts, ignore_index=True)
+    if len(train_df) == 0 or len(val_df) == 0:
+        raise ValueError(
+            f"切分后训练或验证集为空 (train={len(train_df)}, val={len(val_df)})"
+        )
+    return train_df, val_df, "per_session_tail", val_sessions
 
 
 def pick_model_file(model_dir, override=None):
@@ -258,30 +317,17 @@ def main():
                  for j in range(meta["frame_stack"] - 1, 0, -1)] + [cur]
         return [store.get_rgb(p_) for p_ in paths]
 
-    val_sessions = {s.strip() for s in args.val_sessions.split(",") if s.strip()}
-    if val_sessions:
-        train_df = df[~df["session"].isin(val_sessions)]
-        val_df = df[df["session"].isin(val_sessions)]
-        val_split_mode = "session_holdout"
-    else:
-        tr_parts, va_parts = [], []
-        for _s, g in df.groupby("session", sort=False):
-            g = g.sort_values("frame_index")
-            n = len(g)
-            val_n = max(1, int(n * args.val_frac))
-            gap_n = max(1, int(n * args.gap_frac))
-            tr_end = max(1, n - val_n - gap_n)
-            tr_parts.append(g.iloc[:tr_end])
-            va_parts.append(g.iloc[max(tr_end + gap_n, n - val_n):])
-        train_df = pd.concat(tr_parts, ignore_index=True) if tr_parts else df
-        val_df = pd.concat(va_parts, ignore_index=True) if va_parts else df.iloc[0:0]
-        val_split_mode = "per_session_tail"
+    train_df, val_df, val_split_mode, val_sessions = split_train_val_df(
+        df, args.val_sessions, args.val_frac, args.gap_frac
+    )
     rows = [r for r in train_df.itertuples()
             if int(r.frame_index) in sess_map[r.session]]
     val_rows = [r for r in val_df.itertuples()
                 if int(r.frame_index) in sess_map[r.session]]
-    if not rows:
-        rows = [r for r in df.itertuples() if int(r.frame_index) in sess_map[r.session]]
+    if not rows or not val_rows:
+        raise ValueError(
+            f"构建帧栈后训练或验证帧为空 (train={len(rows)}, val={len(val_rows)})"
+        )
     print(f"[P2] 训练帧 {len(rows)} / 验证帧 {len(val_rows)} "
           f"(split={val_split_mode}, val_sessions={sorted(val_sessions)})")
     rng = random.Random(args.seed)

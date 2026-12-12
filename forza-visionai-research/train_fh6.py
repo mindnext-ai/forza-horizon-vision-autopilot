@@ -113,10 +113,69 @@ def parse_args(argv=None):
     return args
 
 
-# ---------------- 状态与安全停止 ----------------
+# ---------------- 进程锁、状态中心与安全停止 ----------------
+
+
+class OutputDirLock:
+    """进程级独占目录锁：阻止多个训练进程并发写入同一 --out-dir。"""
+
+    def __init__(self, out_dir: str):
+        self.lock_path = os.path.join(out_dir, ".run.lock")
+        self._fp = None
+        self.acquire()
+
+    def acquire(self):
+        os.makedirs(os.path.dirname(os.path.abspath(self.lock_path)), exist_ok=True)
+        fp = open(self.lock_path, "a+b")
+        try:
+            fp.seek(0, os.SEEK_END)
+            if fp.tell() == 0:
+                fp.write(b"0")
+                fp.flush()
+            fp.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(fp.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fp.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fp.seek(0)
+            fp.truncate(0)
+            fp.write(f"{os.getpid()}\n".encode("ascii"))
+            fp.flush()
+            self._fp = fp
+        except OSError as exc:
+            fp.close()
+            raise RuntimeError(
+                f"输出目录已被另一训练进程占用: {os.path.dirname(self.lock_path)}"
+            ) from exc
+
+    def release(self):
+        if self._fp is None:
+            return
+        try:
+            self._fp.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(self._fp.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self._fp.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        finally:
+            self._fp.close()
+            self._fp = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.release()
+
 
 class RunState:
-    """训练状态中心：线程安全内存快照 + status.json 原子写 + stop.flag 检查。"""
+    """训练状态中心：线程安全内存快照 + PID 隔离原子写盘 + stop.flag 检查。"""
 
     def __init__(self, out_dir, deadline, total_steps_est):
         self.out_dir = out_dir
@@ -125,12 +184,14 @@ class RunState:
         self.stop_flag = os.path.join(out_dir, "stop.flag")
         self.status_path = os.path.join(out_dir, "status.json")
         self.lock = threading.RLock()
+        self._last_disk_err = None
         self.d = {
             "phase": "init", "epoch": 0, "step": 0,
             "total_steps_est": total_steps_est,
             "train_loss": None, "val_loss": None,
             "val_steer_mae": None, "val_throttle_mae": None,
             "val_breakdown": {},
+            "disk_status_error": None,
             "lr": None, "samples_per_s": None,
             "elapsed_s": 0.0, "remaining_s": None,
             "deadline": deadline.isoformat(timespec="seconds") if deadline else None,
@@ -164,22 +225,41 @@ class RunState:
             return json.dumps(snap, ensure_ascii=False)
 
     def flush(self):
-        tmp = self.status_path + ".tmp"
+        tmp = f"{self.status_path}.{os.getpid()}.tmp"
         with self.lock:
+            payload = dict(self.d)
+            payload["disk_status_error"] = None
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.d, f, ensure_ascii=False)
-            # Windows 下目标文件被其他进程（监控代理等）短暂占用时
-            # os.replace 会报 PermissionError —— 重试若干次，最终放弃本次刷新
+                json.dump(payload, f, ensure_ascii=False)
+            last_exc = None
             for i in range(4):
                 try:
                     os.replace(tmp, self.status_path)
+                    self.d["disk_status_error"] = None
+                    self._last_disk_err = None
                     return
-                except PermissionError:
+                except PermissionError as exc:
+                    last_exc = exc
                     time.sleep(0.05 * (i + 1))
-                except OSError:
+                except OSError as exc:
+                    last_exc = exc
                     time.sleep(0.05)
             try:
                 os.replace(tmp, self.status_path)
+                self.d["disk_status_error"] = None
+                self._last_disk_err = None
+                return
+            except OSError as exc:
+                last_exc = exc
+            err_msg = f"{type(last_exc).__name__}: {last_exc}"
+            self.d["disk_status_error"] = err_msg
+            if err_msg != self._last_disk_err:
+                self._last_disk_err = err_msg
+                print(f"[警告] status.json 写盘失败，监控快照将继续通过内存提供: {err_msg}",
+                      file=sys.stderr, flush=True)
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
             except OSError:
                 pass
 
@@ -192,7 +272,17 @@ class RunState:
 
     def save_model(self, model, name):
         path = os.path.join(self.out_dir, name)
-        torch.save(model.state_dict(), path)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        try:
+            torch.save(model.state_dict(), tmp)
+            os.replace(tmp, path)
+        except BaseException:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+            raise
         with self.lock:
             self.d["checkpoints"].append(name)
             self.flush()
@@ -262,7 +352,7 @@ async function tick(){
  try{
   const r=await fetch('/api/status');const s=await r.json();
   document.getElementById('phase').textContent=s.phase;
-  document.getElementById('phase').className='badge'+(s.phase=='stopped'?' stop':s.phase=='done'?' done':'');
+  document.getElementById('phase').className='badge'+((s.phase=='stopped'||s.phase=='failed')?' stop':s.phase=='done'?' done':'');
   document.getElementById('epoch').textContent=s.epoch||'--';
   document.getElementById('loss').textContent=s.train_loss!=null?s.train_loss.toFixed(4):'--';
   document.getElementById('vloss').textContent=s.val_loss!=null?s.val_loss.toFixed(4):'--';
@@ -279,15 +369,16 @@ async function tick(){
   document.getElementById('stext').textContent=s.step+' / ~'+s.total_steps_est;
   document.getElementById('meta').textContent='数据: '+(s.dataset||'--')+' · 实测帧率: '
    +(s.fps_detected||'--')+'fps · stride: '+(s.stride_frames||'--')+'帧 · 最佳验证: '
-   +(s.best_val_loss!=null?s.best_val_loss.toFixed(4)+' (epoch '+s.best_epoch+')':'--');
+   +(s.best_val_loss!=null?s.best_val_loss.toFixed(4)+' (epoch '+s.best_epoch+')':'--')
+   +(s.disk_status_error?' · [写盘异常: '+s.disk_status_error+']':'');
   const ck=document.getElementById('ck');
   ck.innerHTML='<tr><th>#</th><th>检查点</th></tr>'+(s.checkpoints||[]).map(
    (c,i)=>'<tr><td>'+(i+1)+'</td><td>'+c+'</td></tr>').join('');
-  if(s.phase=='stopped'||s.phase=='done'){
+  if(s.phase=='stopped'||s.phase=='done'||s.phase=='failed'){
     const b=document.getElementById('stopBtn');b.disabled=true;
-    b.textContent=s.phase=='stopped'?'■ 已安全停止（模型已保存）':'■ 训练完成';
+    b.textContent=s.phase=='stopped'?'■ 已安全停止（模型已保存）':(s.phase=='failed'?'■ 训练异常中止':'■ 训练完成');
     if(!stopping){document.getElementById('msg').textContent=
-      s.stop_reason?('停止原因: '+s.stop_reason):'';}
+      s.stop_reason?('原因: '+s.stop_reason):'';}
   }
  }catch(e){document.getElementById('meta').textContent='状态获取失败: '+e;}
 }
@@ -362,7 +453,7 @@ class StatusServer(threading.Thread):
 
 
 class ReadOnlyPackedStore:
-    """只读 memmap 复用已有打包图像库，绝不修改或覆写 .bin/.offsets/.paths。"""
+    """只读 memmap 复用已有打包图像库，加载前严格校验 blob/offsets/paths 一致性。"""
 
     def __init__(self, store_prefix: str):
         self.blob_path = f"{store_prefix}.bin"
@@ -374,6 +465,22 @@ class ReadOnlyPackedStore:
         self.offsets = np.load(offsets_path)
         with open(paths_path, "r", encoding="utf-8") as f:
             unique_paths = json.load(f)
+        if (
+            self.offsets.ndim != 1
+            or len(self.offsets) != len(unique_paths) + 1
+            or int(self.offsets[0]) != 0
+            or not bool(np.all(np.diff(self.offsets) >= 0))
+        ):
+            raise ValueError(
+                f"打包图像库 offsets 校验失败: len(offsets)={len(self.offsets)}, "
+                f"len(paths)={len(unique_paths)}"
+            )
+        blob_size = os.path.getsize(self.blob_path)
+        if int(self.offsets[-1]) != blob_size:
+            raise ValueError(
+                f"打包图像库大小不匹配（可能未写完或损坏）: offsets[-1]={int(self.offsets[-1])} "
+                f"!= blob_size={blob_size}"
+            )
         self.path_to_idx = {p: i for i, p in enumerate(unique_paths)}
         self.paths_set = set(unique_paths)
         self._blob = None
@@ -444,15 +551,84 @@ def build_sessions(df, dataset_dir):
 
 
 def resolve_index_path(dataset_dir: str, index_file: str = "auto") -> str:
-    """auto 模式下优先选用 PixOOD 清洗后的 index_clean.csv，否则回退 index.csv。"""
+    """auto 模式下优先选用最新且非空的 index_clean.csv，若已过期则告警回退 index.csv。"""
     if index_file == "auto":
         clean_path = os.path.join(dataset_dir, "index_clean.csv")
+        raw_path = os.path.join(dataset_dir, "index.csv")
         if os.path.isfile(clean_path):
+            clean_empty = os.path.getsize(clean_path) == 0
+            stale = (
+                os.path.isfile(raw_path)
+                and os.path.getmtime(raw_path) > os.path.getmtime(clean_path)
+            )
+            if not clean_empty and not stale:
+                return clean_path
+            reason = "为空" if clean_empty else "早于 index.csv（可能已追加新帧）"
+            print(
+                f"[警告] {clean_path} {reason}，自动回退使用 {raw_path}；建议重跑 filter_ood_frames.py",
+                flush=True,
+            )
+            if os.path.isfile(raw_path):
+                return raw_path
             return clean_path
-        return os.path.join(dataset_dir, "index.csv")
+        return raw_path
     if os.path.isabs(index_file):
         return index_file
     return os.path.join(dataset_dir, index_file)
+
+
+def align_temporal_columns_by_frame_index(df: pd.DataFrame, fps: float) -> pd.DataFrame:
+    """按真实 frame_index 重算时序偏移列，防止清洗删帧后行级 shift 错位。"""
+    df = df.copy()
+    stride_frames = max(1, int(round(t4.FRAME_STRIDE_S * fps)))
+    line_offsets = [int(round(sec * fps)) for sec in t4.LINE_FUTURE_OFFSETS_S]
+    slip_offsets = [int(round(sec * fps)) for sec in t4.SLIP_OFFSETS_S]
+
+    # 初始化/取底表 numpy 数组后按 session 内 fi->位置查表
+    fis_all = df["frame_index"].to_numpy(dtype=np.int64)
+    thr_arr = df["throttle"].to_numpy(dtype=np.float64)
+    line_arr = df["norm_line"].to_numpy(dtype=np.float64)
+    img_arr = df["image_path"].to_numpy()
+    slip_f_arr = df["slip_front"].to_numpy(dtype=np.float64)
+    slip_r_arr = df["slip_rear"].to_numpy(dtype=np.float64)
+
+    prev_thr = np.zeros(len(df), dtype=np.float64)
+    line_f = [line_arr.copy() for _ in line_offsets]
+    stack_cols = {j: img_arr.copy() for j in range(1, t4.FRAME_STACK)}
+    slip_f = [slip_f_arr.copy() for _ in slip_offsets]
+    slip_r = [slip_r_arr.copy() for _ in slip_offsets]
+
+    for _sess, g in df.groupby("session", sort=False):
+        idxs = g.index.to_numpy()
+        fi2pos = {int(fis_all[pos]): int(pos) for pos in idxs}
+        for pos in idxs:
+            fi = int(fis_all[pos])
+            p_prev = fi2pos.get(fi - 1)
+            prev_thr[pos] = thr_arr[p_prev] if p_prev is not None else 0.0
+            for i, k in enumerate(line_offsets):
+                p_fut = fi2pos.get(fi + k)
+                if p_fut is not None:
+                    line_f[i][pos] = line_arr[p_fut]
+            for j in range(1, t4.FRAME_STACK):
+                p_hist = fi2pos.get(fi - j * stride_frames)
+                if p_hist is not None:
+                    stack_cols[j][pos] = img_arr[p_hist]
+            for i, k in enumerate(slip_offsets):
+                if k > 0:
+                    p_sf = fi2pos.get(fi + k)
+                    if p_sf is not None:
+                        slip_f[i][pos] = slip_f_arr[p_sf]
+                        slip_r[i][pos] = slip_r_arr[p_sf]
+
+    df["prev_throttle"] = prev_thr
+    for i in range(len(line_offsets)):
+        df[f"norm_line_f{i}"] = line_f[i]
+    for j in range(1, t4.FRAME_STACK):
+        df[f"stack_path_{j}"] = stack_cols[j]
+    for i in range(len(slip_offsets)):
+        df[f"slip_front_f{i}"] = slip_f[i]
+        df[f"slip_rear_f{i}"] = slip_r[i]
+    return df
 
 
 def _packed_files_exist(store_prefix: str) -> bool:
@@ -491,6 +667,9 @@ def load_dataset_bundle(dataset_dir: str, index_file: str = "auto",
         t4.SESSIONS.clear()
         t4.SESSIONS.update(saved_sessions)
         t4.VIDEO_FPS = saved_fps
+
+    # 清洗索引（如 index_clean.csv）可能删去离散 OOD 帧，按 frame_index 精确重算时序偏移列
+    df = align_temporal_columns_by_frame_index(df, fps)
 
     if df["image_path"].isna().any():
         n0 = len(df)
@@ -577,13 +756,38 @@ def build_balanced_sample_weights(train_dfs, dataset_weights):
     return np.concatenate(parts, axis=0)
 
 
+def _freeze_bn_eval_hook(module, _inputs):
+    for sub in module.modules():
+        if isinstance(sub, torch.nn.modules.batchnorm._BatchNorm):
+            sub.eval()
+
+
 def set_backbone_frozen(model, frozen: bool) -> int:
-    """冻结或解冻 ResNet backbone (conv.*) 参数，返回受影响参数张量数。"""
+    """冻结或解冻 ResNet backbone (conv.*) 参数，并锁定 BatchNorm 运行统计量。"""
     n_toggled = 0
     for name, param in model.named_parameters():
         if name.startswith("conv."):
             param.requires_grad_(not frozen)
             n_toggled += 1
+
+    conv_mod = getattr(model, "conv", None)
+    if conv_mod is not None:
+        old_hook = getattr(model, "_p2_bn_freeze_hook", None)
+        if frozen:
+            for sub in conv_mod.modules():
+                if isinstance(sub, torch.nn.modules.batchnorm._BatchNorm):
+                    sub.eval()
+            if old_hook is None:
+                model._p2_bn_freeze_hook = conv_mod.register_forward_pre_hook(
+                    _freeze_bn_eval_hook
+                )
+        else:
+            if old_hook is not None:
+                old_hook.remove()
+                model._p2_bn_freeze_hook = None
+            for sub in conv_mod.modules():
+                if isinstance(sub, torch.nn.modules.batchnorm._BatchNorm):
+                    sub.train(model.training)
     return n_toggled
 
 
@@ -595,191 +799,196 @@ def main():
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     args = parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
+    dir_lock = OutputDirLock(args.out_dir)
 
+    orig_stdout, orig_stderr = sys.stdout, sys.stderr
     log_f = open(os.path.join(args.out_dir, "train.log"), "a", encoding="utf-8")
-    sys.stdout = t4._Tee(sys.__stdout__, log_f)
-    sys.stderr = t4._Tee(sys.__stderr__, log_f)
+    sys.stdout = t4._Tee(orig_stdout, log_f)
+    sys.stderr = t4._Tee(orig_stderr, log_f)
+    state = None
+    server = None
+    step_logger = None
 
-    random.seed(args.seed)
-    np.random.seed(args.seed)
-    torch.manual_seed(args.seed)
-    torch.cuda.manual_seed_all(args.seed)
+    try:
+        random.seed(args.seed)
+        np.random.seed(args.seed)
+        torch.manual_seed(args.seed)
+        torch.cuda.manual_seed_all(args.seed)
 
-    if args.smoke:
-        if args.max_epochs == 999:
-            args.max_epochs = 2
-        if args.limit_frames <= 0:
-            args.limit_frames = 2000
+        if args.smoke:
+            if args.max_epochs == 999:
+                args.max_epochs = 2
+            if args.limit_frames <= 0:
+                args.limit_frames = 2000
 
-    dataset_dirs = args.dataset_dirs
-    dataset_weights = parse_dataset_weights(args.dataset_weights, len(dataset_dirs))
-    multi_ds = len(dataset_dirs) > 1
-    raw_names = [os.path.basename(os.path.abspath(d)) for d in dataset_dirs]
-    unique_tags = []
-    seen_names = {}
-    for rn in raw_names:
-        cnt = seen_names.get(rn, 0)
-        seen_names[rn] = cnt + 1
-        unique_tags.append(rn if cnt == 0 else f"{rn}_{cnt}")
+        dataset_dirs = args.dataset_dirs
+        dataset_weights = parse_dataset_weights(args.dataset_weights, len(dataset_dirs))
+        multi_ds = len(dataset_dirs) > 1
+        raw_names = [os.path.basename(os.path.abspath(d)) for d in dataset_dirs]
+        unique_tags = []
+        seen_names = {}
+        for rn in raw_names:
+            cnt = seen_names.get(rn, 0)
+            seen_names[rn] = cnt + 1
+            unique_tags.append(rn if cnt == 0 else f"{rn}_{cnt}")
 
-    deadline = datetime.datetime.now() + datetime.timedelta(hours=args.hours)
-    state = RunState(args.out_dir, deadline, total_steps_est=0)
+        deadline = datetime.datetime.now() + datetime.timedelta(hours=args.hours)
+        state = RunState(args.out_dir, deadline, total_steps_est=0)
 
-    # ---- 数据（支持单库或多库混合）----
-    bundles = []
-    for ds_dir, ds_tag in zip(dataset_dirs, unique_tags):
-        bundles.append(load_dataset_bundle(
-            ds_dir,
-            index_file=args.index_file,
-            val_frac=args.val_frac,
-            gap_frac=args.gap_frac,
-            drop_dirty=not args.keep_dirty,
-            limit_frames=args.limit_frames,
-            ds_tag=ds_tag if multi_ds else None,
-            rebuild_packed=args.rebuild_packed,
-        ))
+        # ---- 数据（支持单库或多库混合）----
+        bundles = []
+        for ds_dir, ds_tag in zip(dataset_dirs, unique_tags):
+            bundles.append(load_dataset_bundle(
+                ds_dir,
+                index_file=args.index_file,
+                val_frac=args.val_frac,
+                gap_frac=args.gap_frac,
+                drop_dirty=not args.keep_dirty,
+                limit_frames=args.limit_frames,
+                ds_tag=ds_tag if multi_ds else None,
+                rebuild_packed=args.rebuild_packed,
+            ))
 
-    if multi_ds:
-        train_df = pd.concat([b["train_df"] for b in bundles], ignore_index=True)
-        packed_store = MultiPackedStore({b["name"]: b["store"] for b in bundles})
-    else:
-        train_df = bundles[0]["train_df"]
-        packed_store = bundles[0]["store"]
+        if multi_ds:
+            train_df = pd.concat([b["train_df"] for b in bundles], ignore_index=True)
+            packed_store = MultiPackedStore({b["name"]: b["store"] for b in bundles})
+        else:
+            train_df = bundles[0]["train_df"]
+            packed_store = bundles[0]["store"]
 
-    sample_weights = build_balanced_sample_weights(
-        [b["train_df"] for b in bundles], dataset_weights)
+        sample_weights = build_balanced_sample_weights(
+            [b["train_df"] for b in bundles], dataset_weights)
 
-    if args.epoch_samples > 0:
-        num_samples = args.epoch_samples
-    elif args.smoke:
-        num_samples = min(256, len(train_df))
-    else:
-        num_samples = len(train_df)
+        if args.epoch_samples > 0:
+            num_samples = args.epoch_samples
+        elif args.smoke:
+            num_samples = min(256, len(train_df))
+        else:
+            num_samples = len(train_df)
 
-    print(f"[采样] 总训练行数={len(train_df)}, 每轮采样={num_samples}, "
-          f"数据集权重={dict(zip([b['name'] for b in bundles], dataset_weights))}")
+        print(f"[采样] 总训练行数={len(train_df)}, 每轮采样={num_samples}, "
+              f"数据集权重={dict(zip([b['name'] for b in bundles], dataset_weights))}")
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"设备: {device}")
-    torch.backends.cudnn.benchmark = True
-    torch.backends.cuda.matmul.allow_tf32 = True
-    torch.backends.cudnn.allow_tf32 = True
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        print(f"设备: {device}")
+        torch.backends.cudnn.benchmark = True
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
 
-    use_amp = not args.no_amp
-    use_commands = True
-    train_ds = t4.DrivingDataset(
-        train_df, augment=True, packed_store=packed_store,
-        prev_throttle_augment_prob=t4.PREV_THROTTLE_AUGMENT_PROB,
-        command_training=use_commands, return_next=True,
-        n_future=t4.V4_WM_ROLLOUT_STEPS)
-    sampler = torch.utils.data.WeightedRandomSampler(
-        sample_weights, num_samples=num_samples, replacement=True)
-    # Windows WDDM 下页锁定(pin)内存配额有限：9 通道帧栈 + next/future 帧
-    # 全部 pin 会耗尽配额报 "CUDA error: out of memory"（实为 host 侧），
-    # 故训练/验证 loader 均不用 pin_memory。
-    train_loader = torch.utils.data.DataLoader(
-        train_ds, batch_size=args.batch_size, sampler=sampler,
-        num_workers=args.num_workers, pin_memory=False,
-        persistent_workers=args.num_workers > 0,
-        prefetch_factor=args.prefetch_factor)
-
-    val_loaders = []
-    for b in bundles:
-        v_ds = t4.DrivingDataset(
-            b["val_df"], augment=False, packed_store=packed_store,
-            command_training=False, return_next=False)
-        v_loader = torch.utils.data.DataLoader(
-            v_ds, batch_size=args.batch_size, shuffle=False,
+        use_amp = not args.no_amp
+        use_commands = True
+        train_ds = t4.DrivingDataset(
+            train_df, augment=True, packed_store=packed_store,
+            prev_throttle_augment_prob=t4.PREV_THROTTLE_AUGMENT_PROB,
+            command_training=use_commands, return_next=True,
+            n_future=t4.V4_WM_ROLLOUT_STEPS)
+        sampler = torch.utils.data.WeightedRandomSampler(
+            sample_weights, num_samples=num_samples, replacement=True)
+        # Windows WDDM 下页锁定(pin)内存配额有限：9 通道帧栈 + next/future 帧
+        # 全部 pin 会耗尽配额报 "CUDA error: out of memory"（实为 host 侧），
+        # 故训练/验证 loader 均不用 pin_memory。
+        train_loader = torch.utils.data.DataLoader(
+            train_ds, batch_size=args.batch_size, sampler=sampler,
             num_workers=args.num_workers, pin_memory=False,
             persistent_workers=args.num_workers > 0,
             prefetch_factor=args.prefetch_factor)
-        val_loaders.append((b["name"], v_loader))
 
-    steps_per_epoch = max(1, len(train_loader))
-    est_steps = steps_per_epoch * args.max_epochs
-    if not args.smoke:
-        budget_steps = int(args.hours * 3600 / max(0.12, 8.0 / args.batch_size * 4))
-        est_steps = min(est_steps, max(steps_per_epoch, budget_steps))
-    ds_label = "+".join(b["name"] for b in bundles)
-    fps_label = "/".join(f"{b['fps']:.1f}" for b in bundles)
-    stride_label = "/".join(str(b["stride_frames"]) for b in bundles)
-    state.update(phase="loading", dataset=ds_label,
-                 fps_detected=fps_label if multi_ds else round(bundles[0]["fps"], 2),
-                 stride_frames=stride_label if multi_ds else bundles[0]["stride_frames"],
-                 total_steps_est=est_steps)
+        val_loaders = []
+        for b in bundles:
+            v_ds = t4.DrivingDataset(
+                b["val_df"], augment=False, packed_store=packed_store,
+                command_training=False, return_next=False)
+            v_loader = torch.utils.data.DataLoader(
+                v_ds, batch_size=args.batch_size, shuffle=False,
+                num_workers=args.num_workers, pin_memory=False,
+                persistent_workers=args.num_workers > 0,
+                prefetch_factor=args.prefetch_factor)
+            val_loaders.append((b["name"], v_loader))
 
-    # ---- 模型（热启动自 V4 最佳权重）----
-    model = DrivingNetV4(
-        n_line_outputs=t4.N_LINE_OUTPUTS, frame_stack=t4.FRAME_STACK,
-        n_waypoints=t4.N_WAYPOINTS, n_slip_outputs=t4.N_SLIP_OUTPUTS,
-        n_candidates=t4.V4_N_CANDIDATES,
-        v4_world_hidden=t4.V4_WORLD_HIDDEN).to(device)
-    if args.resume and os.path.isfile(args.resume):
-        sd = torch.load(args.resume, map_location=device, weights_only=True)
-        miss, unexp = model.load_state_dict(sd, strict=False)
-        print(f"[续训] {args.resume} (missing {len(miss)} / unexpected {len(unexp)})")
-    elif args.legacy_weights and os.path.isfile(args.legacy_weights):
-        model.load_state_dict(
-            torch.load(args.legacy_weights, map_location=device, weights_only=True),
-            strict=False)
-        print(f"[热启动] {args.legacy_weights}")
-    else:
-        print("[初始化] 随机权重开始")
+        steps_per_epoch = max(1, len(train_loader))
+        est_steps = steps_per_epoch * args.max_epochs
+        if not args.smoke:
+            budget_steps = int(args.hours * 3600 / max(0.12, 8.0 / args.batch_size * 4))
+            est_steps = min(est_steps, max(steps_per_epoch, budget_steps))
+        ds_label = "+".join(b["name"] for b in bundles)
+        fps_label = "/".join(f"{b['fps']:.1f}" for b in bundles)
+        stride_label = "/".join(str(b["stride_frames"]) for b in bundles)
+        state.update(phase="loading", dataset=ds_label,
+                     fps_detected=fps_label if multi_ds else round(bundles[0]["fps"], 2),
+                     stride_frames=stride_label if multi_ds else bundles[0]["stride_frames"],
+                     total_steps_est=est_steps)
 
-    base_params, new_params = [], []
-    for name, param in model.named_parameters():
-        if param.requires_grad and name.startswith(
-                ("cbam.", "vla.", "vla_attn.", "candidate_head.",
-                 "world_model.", "token_proj.")):
-            new_params.append(param)
-        elif param.requires_grad:
-            base_params.append(param)
-    optimizer = torch.optim.AdamW([
-        {"params": base_params, "lr": args.lr},
-        {"params": new_params, "lr": args.lr_new},
-    ], weight_decay=args.weight_decay)
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode="min", factor=0.5, patience=3)
-    criterion = torch.nn.SmoothL1Loss(reduction="none")
-    scaler = torch.amp.GradScaler(
-        "cuda" if torch.cuda.is_available() else "cpu", enabled=use_amp)
+        # ---- 模型（热启动自 V4 最佳权重）----
+        model = DrivingNetV4(
+            n_line_outputs=t4.N_LINE_OUTPUTS, frame_stack=t4.FRAME_STACK,
+            n_waypoints=t4.N_WAYPOINTS, n_slip_outputs=t4.N_SLIP_OUTPUTS,
+            n_candidates=t4.V4_N_CANDIDATES,
+            v4_world_hidden=t4.V4_WORLD_HIDDEN).to(device)
+        if args.resume and os.path.isfile(args.resume):
+            sd = torch.load(args.resume, map_location=device, weights_only=True)
+            miss, unexp = model.load_state_dict(sd, strict=False)
+            print(f"[续训] {args.resume} (missing {len(miss)} / unexpected {len(unexp)})")
+        elif args.legacy_weights and os.path.isfile(args.legacy_weights):
+            model.load_state_dict(
+                torch.load(args.legacy_weights, map_location=device, weights_only=True),
+                strict=False)
+            print(f"[热启动] {args.legacy_weights}")
+        else:
+            print("[初始化] 随机权重开始")
 
-    meta_out = t4.build_meta(steer_map_path=None)
-    meta_out["datasets"] = [
-        {"name": b["name"], "index_file": os.path.basename(b["index_path"]),
-         "fps": round(b["fps"], 2), "stride_frames": b["stride_frames"],
-         "weight": float(w)}
-        for b, w in zip(bundles, dataset_weights)
-    ]
-    with open(os.path.join(args.out_dir, "meta.json"), "w", encoding="utf-8") as f:
-        json.dump(meta_out, f, ensure_ascii=False, indent=2)
+        base_params, new_params = [], []
+        for name, param in model.named_parameters():
+            if param.requires_grad and name.startswith(
+                    ("cbam.", "vla.", "vla_attn.", "candidate_head.",
+                     "world_model.", "token_proj.")):
+                new_params.append(param)
+            elif param.requires_grad:
+                base_params.append(param)
+        optimizer = torch.optim.AdamW([
+            {"params": base_params, "lr": args.lr},
+            {"params": new_params, "lr": args.lr_new},
+        ], weight_decay=args.weight_decay)
+        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, mode="min", factor=0.5, patience=3)
+        criterion = torch.nn.SmoothL1Loss(reduction="none")
+        scaler = torch.amp.GradScaler(
+            "cuda" if torch.cuda.is_available() else "cpu", enabled=use_amp)
 
-    # ---- 进度网页 ----
-    server = StatusServer(state, args.port)
-    server.start()
-    print(f"[网页] 训练监控: http://127.0.0.1:{server.port}  "
-          f"(停止按钮 / 实时损失)", flush=True)
+        meta_out = t4.build_meta(steer_map_path=None)
+        meta_out["datasets"] = [
+            {"name": b["name"], "index_file": os.path.basename(b["index_path"]),
+             "fps": round(b["fps"], 2), "stride_frames": b["stride_frames"],
+             "weight": float(w)}
+            for b, w in zip(bundles, dataset_weights)
+        ]
+        with open(os.path.join(args.out_dir, "meta.json"), "w", encoding="utf-8") as f:
+            json.dump(meta_out, f, ensure_ascii=False, indent=2)
 
-    step_logger = t4._CsvLogger(os.path.join(args.out_dir, "steps.csv"))
-    metrics_csv_path = os.path.join(args.out_dir, "metrics.csv")
-    if not os.path.exists(metrics_csv_path):
-        with open(metrics_csv_path, "w", encoding="utf-8") as f:
-            f.write("epoch,time_s,lr,train_loss,val_loss,val_steer_mae,"
-                    "val_throttle_mae,val_line_now_mae,val_line_sign_acc\n")
+        # ---- 进度网页与日志（全部在 try/except/finally 保护内）----
+        server = StatusServer(state, args.port)
+        server.start()
+        print(f"[网页] 训练监控: http://127.0.0.1:{server.port}  "
+              f"(停止按钮 / 实时损失)", flush=True)
 
-    # ---- 训练主循环（时间预算 + 安全停止 + backbone 冻结热身 + 早停）----
-    best_val_loss, best_epoch = float("inf"), 0
-    no_improve_epochs = 0
-    global_step = 0
-    epoch = 0
-    stop_reason = None
-    backbone_frozen = None
-    state.update(phase="training")
+        step_logger = t4._CsvLogger(os.path.join(args.out_dir, "steps.csv"))
+        metrics_csv_path = os.path.join(args.out_dir, "metrics.csv")
+        if not os.path.exists(metrics_csv_path):
+            with open(metrics_csv_path, "w", encoding="utf-8") as f:
+                f.write("epoch,time_s,lr,train_loss,val_loss,val_steer_mae,"
+                        "val_throttle_mae,val_line_now_mae,val_line_sign_acc\n")
 
-    def out_of_time():
-        return deadline is not None and datetime.datetime.now() >= deadline
+        # ---- 训练主循环（时间预算 + 安全停止 + backbone 冻结热身 + 早停）----
+        best_val_loss, best_epoch = float("inf"), 0
+        no_improve_epochs = 0
+        global_step = 0
+        epoch = 0
+        stop_reason = None
+        backbone_frozen = None
+        state.update(phase="training")
 
-    try:
+        def out_of_time():
+            return deadline is not None and datetime.datetime.now() >= deadline
+
         while epoch < args.max_epochs:
             epoch += 1
             freeze_now = epoch <= args.freeze_backbone_epochs
@@ -924,9 +1133,22 @@ def main():
 
         print(f"训练结束 best val_loss={best_val_loss:.4f} (epoch {best_epoch})",
               flush=True)
+    except BaseException as exc:
+        if state is not None:
+            try:
+                state.update(phase="failed", stop_reason=f"{type(exc).__name__}: {exc}")
+            except Exception:
+                pass
+        raise
     finally:
-        server.stop()
-        step_logger.close()
+        if server is not None:
+            server.stop()
+        if step_logger is not None:
+            step_logger.close()
+        dir_lock.release()
+        sys.stdout = orig_stdout
+        sys.stderr = orig_stderr
+        log_f.close()
 
 
 if __name__ == "__main__":
