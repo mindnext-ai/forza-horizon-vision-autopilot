@@ -42,9 +42,8 @@ import math
 import os
 from dataclasses import dataclass
 
-#: 默认相机参数：与 drive_v4 的 TrajectoryOverlay 默认值 / overlay_cam.json 一致。
-#: 注意：depth_v4.py 与 drivable_v4.py 暂保留历史垂直 FOV 口径以兼容已训练 8000 步的
-#: depth_head.pt 权重，计划在 P2 重训辅助头时统一为水平 FOV。
+#: 默认相机参数：与 drive_v4 TrajectoryOverlay、depth_v4、drivable_v4 及 overlay_cam.json
+#: 统一采用水平 FOV 口径（cam_fov_deg = 75.0）。
 DEFAULT_CAM = {
     "cam_height": 2.8,      # 相机离地高度（米）
     "cam_back": 6.5,        # 相机在车后多远（米）
