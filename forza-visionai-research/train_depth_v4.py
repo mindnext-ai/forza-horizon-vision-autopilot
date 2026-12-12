@@ -36,6 +36,8 @@ PAIR_STRIDE_MULT = 2   # 训练对基线 = stride×2 = 0.2s，增强视差信号
 def parse_args():
     p = argparse.ArgumentParser(description="深度辅助头训练（自监督光度）")
     p.add_argument("--dataset-dir", default="../data/dataset")
+    p.add_argument("--index-file", default="auto",
+                   help="索引文件名（auto 时若存在 index_clean.csv 则优先选用，否则 index.csv）")
     p.add_argument("--model-dir", default="../data/models/run_v4")
     p.add_argument("--model-file", default=None)
     p.add_argument("--out-dir", default="../data/models/run_depth")
@@ -53,13 +55,57 @@ def parse_args():
     return p.parse_args()
 
 
-def pick_model_file(model_dir, override):
+def resolve_index_path(dataset_dir, index_file="auto"):
+    if index_file == "auto":
+        clean_path = os.path.join(dataset_dir, "index_clean.csv")
+        if os.path.isfile(clean_path):
+            return clean_path
+        return os.path.join(dataset_dir, "index.csv")
+    return index_file if os.path.isabs(index_file) else os.path.join(dataset_dir, index_file)
+
+
+def pick_model_file(model_dir, override=None):
     if override:
-        return os.path.join(model_dir, override)
+        return override if os.path.isabs(override) else os.path.join(model_dir, override)
     cands = glob.glob(os.path.join(model_dir, "model_v4_*.pt"))
     if not cands:
         raise SystemExit("无 model_v4_*.pt")
-    return max(cands, key=lambda p: int(re.search(r"model_v4_(\d+)\.pt$", p).group(1)))
+    numbered = []
+    for p in cands:
+        m = re.search(r"model_v4_(\d+)\.pt$", p)
+        if m:
+            numbered.append((int(m.group(1)), p))
+    if numbered:
+        return max(numbered, key=lambda x: x[0])[1]
+    for fb in ("model_v4_best.pt", "model_v4_stopped.pt"):
+        fb_path = os.path.join(model_dir, fb)
+        if os.path.isfile(fb_path):
+            return fb_path
+    raise SystemExit("无可用的 model_v4 检查点")
+
+
+def eval_val_photometric(model, val_pairs, batch_images, pose_dicts,
+                         rays, cam, batch_size, device, max_samples=64, seed=0):
+    if not val_pairs:
+        return None
+    was_train = model.depth_head.training
+    model.depth_head.eval()
+    rng = random.Random(seed)
+    vals = rng.sample(range(len(val_pairs)), min(max_samples, len(val_pairs)))
+    tot = []
+    with torch.no_grad():
+        for i in range(0, len(vals), batch_size):
+            s, t, pose = batch_images(vals[i:i + batch_size], val_pairs)
+            img0 = torch.from_numpy(s[:, -3:]).to(device)
+            tgt = torch.from_numpy(t).to(device)
+            model(torch.from_numpy(s).to(device),
+                  torch.zeros(len(s), 3, device=device))
+            inv = model.depth_head(model._conv7_feat.detach())
+            loss, _m, _ = photometric_loss(img0, tgt, inv, pose_dicts(pose),
+                                           rays, cam, 0)
+            tot.append(float(loss.item()))
+    model.depth_head.train(was_train)
+    return float(np.mean(tot)) if tot else None
 
 
 def stack_paths(session_map, fi, stride_frames, frame_stack):
@@ -82,7 +128,9 @@ def main():
     # ---- 数据 ----
     store = PackedReader(os.path.join(args.dataset_dir,
                                       f"images_packed_{IMG_W}x{IMG_H}"))
-    df = pd.read_csv(os.path.join(args.dataset_dir, "index.csv"),
+    index_path = resolve_index_path(args.dataset_dir, args.index_file)
+    print(f"[深度] 索引文件: {index_path}")
+    df = pd.read_csv(index_path,
                      usecols=["session", "frame_index", "image_path",
                               "pos_x", "pos_z", "yaw"])
     df = df[df["image_path"].isin(store.idx)]
@@ -239,32 +287,27 @@ def main():
                 print(f"  可视化: {out}")
 
     # ---- 验证集指标 ----
-    if val_pairs:
-        model.depth_head.eval()
-        vals = rng.sample(range(len(val_pairs)),
-                          min(64, len(val_pairs)))
-        tot = []
-        with torch.no_grad():
-            for i in range(0, len(vals), args.batch_size):
-                s, t, pose = batch_images(vals[i:i + args.batch_size], val_pairs)
-                img0 = torch.from_numpy(s[:, -3:]).to(device)
-                tgt = torch.from_numpy(t).to(device)
-                model(torch.from_numpy(s).to(device),
-                      torch.zeros(len(s), 3, device=device))
-                inv = model.depth_head(model._conv7_feat.detach())
-                loss, m, _ = photometric_loss(img0, tgt, inv, pose_dicts(pose),
-                                              rays, cam, 0)
-                tot.append(loss.item())
-        print(f"[深度] 验证集光度损失: {float(np.mean(tot)):.4f} "
-              f"({len(vals)} 对)")
+    val_photo_loss = eval_val_photometric(
+        model, val_pairs, batch_images, pose_dicts, rays, cam,
+        args.batch_size, device, max_samples=64, seed=args.seed)
+    if val_photo_loss is not None:
+        print(f"[深度] 验证集光度损失: {val_photo_loss:.4f} "
+              f"({min(64, len(val_pairs))} 对)")
 
     torch.save(model.depth_head.state_dict(),
                os.path.join(args.out_dir, "depth_head.pt"))
     with open(os.path.join(args.out_dir, "depth_train_meta.json"), "w",
               encoding="utf-8") as f:
-        json.dump({"base_ckpt": os.path.basename(ckpt), "steps": args.steps,
-                   "cam": cam, "hist_tail": hist[-50:]}, f,
-                  ensure_ascii=False, indent=2)
+        json.dump({
+            "base_ckpt": os.path.basename(ckpt),
+            "steps": args.steps,
+            "fov_mode": "horizontal",
+            "index_file": os.path.basename(index_path),
+            "val_sessions": sorted(val_sessions),
+            "val_photometric_loss": val_photo_loss,
+            "cam": cam,
+            "hist_tail": hist[-50:],
+        }, f, ensure_ascii=False, indent=2)
     print(f"[深度] 深度头已保存: {args.out_dir}/depth_head.pt")
 
 

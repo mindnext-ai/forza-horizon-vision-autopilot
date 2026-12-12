@@ -9,11 +9,11 @@ DrivingNetV4Depth: 继承 DrivingNetV4，zero-refactor 挂头（forward hook 抓
 photometric_loss: Monodepth2 式自监督，但**位姿来自遥测**（pos_x/pos_z/yaw），
     不需要 pose network。min-reprojection(t±Δ) + automask + edge-aware smoothness。
 
-几何约定（已用数据验证）
+几何约定（已用数据验证，并在 P2 统一为水平 FOV）
 ------------------------
 body 系: X=右, Y=上, Z=前; forward=(sin yaw, cos yaw)（世界 x,z 平面）;
-chase cam: 后方 cam_back、高 cam_height、俯角 cam_pitch_deg、垂直 FOV
-cam_fov_deg（读 data/overlay_cam.json 的离线标定值）。
+chase cam: 后方 cam_back、高 cam_height、俯角 cam_pitch_deg、水平 FOV
+cam_fov_deg（读 data/overlay_cam.json，与 vehicle_geometry / TrajectoryOverlay 一致）。
 运动为平面运动假设（忽略俯仰/侧倾变化）—— chase cam 平滑滞后带来的残差
 由 automask 吸收。这是估算训练信号，不是精确真值。
 """
@@ -28,6 +28,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from model_v4 import DrivingNetV4
+from vehicle_geometry import focal_length_px, validate_cam_calib
 
 DEFAULT_CAM = {
     "cam_height": 2.8, "cam_back": 6.5,
@@ -38,12 +39,14 @@ DEPTH_MAX_M = 100.0
 
 
 def load_cam_params(path):
-    """读离线标定相机参数（F8 保存的 overlay_cam.json），缺省用 DEFAULT_CAM。"""
+    """读离线标定相机参数（F8 保存的 overlay_cam.json），缺失或越界时安全回退。"""
     cam = dict(DEFAULT_CAM)
-    if os.path.exists(path):
+    if path and os.path.exists(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
-                cam.update(json.load(f))
+                saved = json.load(f)
+            if isinstance(saved, dict):
+                return validate_cam_calib(saved, strict=False)
         except Exception:
             pass
     return cam
@@ -114,10 +117,8 @@ def _rot_x(theta):
 
 
 def pixel_rays(H, W, cam, device):
-    """相机系像素射线 -> body 系（含俯角）。返回 (3, H*W) 归一化前不变。"""
-    fy = (H / 2.0) / math.tan(math.radians(cam["cam_fov_deg"]) / 2.0)
-    fx = fy                                       # 方像素
-    cx, cy = W / 2.0, H / 2.0
+    """相机系像素射线 -> body 系（含俯角），按水平 FOV 内参构造。"""
+    fx, fy, cx, cy = _intrinsics(H, W, cam)
     u = torch.arange(W, device=device, dtype=torch.float32)
     v = torch.arange(H, device=device, dtype=torch.float32)
     uu, vv = torch.meshgrid(u, v, indexing="xy")   # (H,W)
@@ -177,8 +178,10 @@ def reproject(invdepth, pose, rays, H, W, cam, depth_res_hw):
 
 
 def _intrinsics(H, W, cam):
-    fy = (H / 2.0) / math.tan(math.radians(cam["cam_fov_deg"]) / 2.0)
-    return fy, fy, W / 2.0, H / 2.0
+    f = focal_length_px(cam, W)
+    if f <= 1e-6:
+        raise ValueError(f"无效相机水平 FOV: {cam.get('cam_fov_deg')!r}")
+    return f, f, W / 2.0, H / 2.0
 
 
 def _avg_pool3(x):
