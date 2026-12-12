@@ -2,10 +2,109 @@
 """公共索引解析、检查点安全选择与反序列化工具（从多脚本统一抽离）。"""
 
 import glob
+import hashlib
+import json
 import os
 import re
+import tempfile
 
+import numpy as np
 import torch
+
+
+def file_sha256(path: str, chunk_size: int = 1 << 20) -> str:
+    """计算文件 SHA-256 十六进制摘要。"""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            buf = f.read(chunk_size)
+            if not buf:
+                break
+            h.update(buf)
+    return h.hexdigest()
+
+
+def atomic_write_bytes(path: str, writer_fn):
+    """使用 mkstemp(O_CREAT|O_EXCL) 在目标目录写入临时文件，fsync 并关闭句柄后原子替换。"""
+    abs_path = os.path.abspath(path)
+    parent = os.path.dirname(abs_path)
+    os.makedirs(parent, exist_ok=True)
+    base = os.path.basename(abs_path)
+    fd, tmp_path = tempfile.mkstemp(dir=parent, prefix=f".{base}.", suffix=".tmp")
+    closed = False
+    try:
+        with os.fdopen(fd, "wb") as f:
+            writer_fn(f)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        closed = True
+        os.replace(tmp_path, abs_path)
+    except BaseException:
+        if not closed:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise
+
+
+def atomic_torch_save(obj, path: str):
+    """安全原子保存 PyTorch 检查点。"""
+    atomic_write_bytes(path, lambda f: torch.save(obj, f))
+
+
+def atomic_json_save(obj, path: str):
+    """安全原子保存 UTF-8 JSON 文件。"""
+    payload = json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
+    atomic_write_bytes(path, lambda f: f.write(payload))
+
+
+def atomic_numpy_save(arr, path: str):
+    """安全原子保存 NumPy .npy 数组。"""
+    atomic_write_bytes(path, lambda f: np.save(f, arr))
+
+
+def atomic_text_save(text_or_writer, path: str, encoding: str = "utf-8"):
+    """安全原子保存文本或 CSV（接受 str 或 writer_fn(text_io)）。"""
+    abs_path = os.path.abspath(path)
+    parent = os.path.dirname(abs_path)
+    os.makedirs(parent, exist_ok=True)
+    base = os.path.basename(abs_path)
+    fd, tmp_path = tempfile.mkstemp(dir=parent, prefix=f".{base}.", suffix=".tmp")
+    closed = False
+    try:
+        with os.fdopen(fd, "w", encoding=encoding, newline="") as f:
+            if callable(text_or_writer):
+                text_or_writer(f)
+            else:
+                f.write(text_or_writer)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        closed = True
+        os.replace(tmp_path, abs_path)
+    except BaseException:
+        if not closed:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise
 
 
 def resolve_index_path(dataset_dir: str, index_file: str = "auto") -> str:
@@ -52,7 +151,7 @@ def select_checkpoint(model_dir: str, model_file: str = None):
         if os.path.isfile(p)
     ]
     groups = [
-        (r"^model_v4_(\d+)\.pt$", ["model_v4_best.pt", "model_v4_stopped.pt"]),
+        (r"^model_v4_(\d+)\.pt$", ["model_v4_best.pt", "model_v4_multimodal.pt", "model_v4_stopped.pt"]),
         (r"^model_v3_(\d+)\.pt$", ["model_v3_best.pt"]),
         (r"^model_(\d+)\.pt$", ["model_best.pt"]),
     ]

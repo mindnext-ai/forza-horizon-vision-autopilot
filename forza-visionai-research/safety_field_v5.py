@@ -4,8 +4,10 @@
 与 V4 差异:
   - V4 用固定静态直道走廊 |lat| > 4.5m 惩罚，导致高速过急弯（合理大横向弧线）易误触发出走廊刹车；
   - SafetyFieldV5 支持输入由 CorridorWorldModelV5 预测出的弯曲未来走廊
-    (corridor_center_m, corridor_half_w_m)，基于相对走廊偏差评价压线/贴墙风险；
-  - 若未传入预测走廊（None），无缝退回 SafetyFieldV4.select_safest() 行为。
+    (corridor_center_m, corridor_half_w_m) 作为路径偏移先验，基于相对偏差评价出界风险；
+    注意：自监督 V5 走廊源自录制航点与曲率/偏线启发式半宽，不等同于语义级路缘分割边界；
+  - 若未传入预测走廊（None），无缝退回 SafetyFieldV4.select_safest() 行为；
+  - 若预测走廊长度短于候选轨迹航点数，绝不静默截断，保守返回高风险 1.0。
 """
 
 from typing import Dict, Optional, Tuple
@@ -38,15 +40,16 @@ class SafetyFieldV5(SafetyFieldV4):
         pts = np.asarray(pts_m, dtype=np.float64)
         c = np.asarray(center_lat_m, dtype=np.float64).reshape(-1)
         hw = np.asarray(half_width_m, dtype=np.float64).reshape(-1)
-        m = min(len(pts), len(c), len(hw))
-        if m == 0 or not (
-            np.all(np.isfinite(pts[:m]))
-            and np.all(np.isfinite(c[:m]))
-            and np.all(np.isfinite(hw[:m]))
+        n = len(pts)
+        # 走廊预测必须完整覆盖候选轨迹的所有航点；短走廊不得静默跳过后段风险
+        if len(c) < n or len(hw) < n or not (
+            np.all(np.isfinite(pts))
+            and np.all(np.isfinite(c[:n]))
+            and np.all(np.isfinite(hw[:n]))
         ):
             return 1.0
-        half_w = np.maximum(hw[:m], 1.0)
-        excess = np.maximum(0.0, np.abs(pts[:m, 0] - c[:m]) - half_w)
+        half_w = np.maximum(hw[:n], 1.0)
+        excess = np.maximum(0.0, np.abs(pts[:, 0] - c[:n]) - half_w)
         rel = excess / half_w
         return float(np.clip(np.max(rel), 0.0, 1.0))
 
@@ -90,17 +93,20 @@ class SafetyFieldV5(SafetyFieldV4):
         risks, details = [], []
         for k in range(len(trajs_m)):
             pts = trajs_m[k]
-            m = min(len(pts), len(c_lat))
-            near_mask = (pts[:m, 1] > 0.0) & (pts[:m, 1] <= cfg.near_fwd_m)
-            if np.any(near_mask):
-                rel_lat = float(np.nan_to_num(
-                    (pts[:m, 0] - c_lat[:m])[near_mask].mean(), nan=0.0
-                ))
+            n = len(pts)
+            if n == 0 or len(c_lat) < n or len(hw_m) < n:
+                rel_lat = 0.0
+                lat_risk = 1.0
             else:
-                rel_lat = float(np.nan_to_num(pts[0, 0] - c_lat[0], nan=0.0)) if m > 0 else 0.0
-
-            lat_risk = float(np.clip(abs(rel_lat) / cfg.max_near_lat_m, 0.0, 1.0))
-            lat_risk = float(np.clip(lat_risk * speed_gate, 0.0, 1.0))
+                near_mask = (pts[:, 1] > 0.0) & (pts[:, 1] <= cfg.near_fwd_m)
+                if np.any(near_mask):
+                    rel_lat = float(np.nan_to_num(
+                        (pts[:, 0] - c_lat[:n])[near_mask].mean(), nan=0.0
+                    ))
+                else:
+                    rel_lat = float(np.nan_to_num(pts[0, 0] - c_lat[0], nan=0.0))
+                lat_risk = float(np.clip(abs(rel_lat) / cfg.max_near_lat_m, 0.0, 1.0))
+                lat_risk = float(np.clip(lat_risk * speed_gate, 0.0, 1.0))
 
             a_lat, _r_min = _curvature_lat_accel(pts, speed)
             curv_risk = float(np.clip(a_lat / max(cfg.max_lat_accel, 1e-3), 0.0, 1.0))

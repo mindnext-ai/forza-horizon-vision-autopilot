@@ -8,8 +8,8 @@
     把潜特征解码为前向 9 个弧长处的“未来可行驶走廊中心线 center_lat_m 与半宽 half_width_m”。
   - 零先验/门控初始化：未训练时 center_lat_m == 0.0m、half_width_m == 4.5m，
     与 V4 静态直道走廊完全恒等，保证向后兼容与安全。
-  - 训练完全自监督：利用现有数据集的真实航点横向偏移与 norm_line 构造走廊伪标签，
-    无需任何人工新标注。
+  - 训练完全自监督：利用现有数据集的真实航点横向偏移与 norm_line 构造“路径偏移走廊先验”
+    伪标签，无需任何人工新标注；注意该输出表征历史轨迹周围的曲率收缩走廊先验，而非像素级路缘分隔边界。
 
 用法:
     python corridor_world_v5.py --steps 2500 --batch-size 64
@@ -92,10 +92,11 @@ def build_corridor_pseudo_targets(
     norm_line: torch.Tensor,
     base_half_width: float = 4.5,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
-    """自监督构造可行驶走廊伪标签 (gt_center_m, gt_half_width_m)。
+    """自监督构造路径偏移走廊先验伪标签 (gt_center_m, gt_half_width_m)。
 
-    - 走廊中心直接取自真实弧长航点横向坐标 wp_lat_m (B, 9)；
-    - 走廊半宽在直道/居中时略宽，在急弯/压线时温和收窄，范围限制在 [3.2, 5.5]m。
+    - 走廊中心取自真实弧长航点横向坐标 wp_lat_m (B, 9)；
+    - 走廊半宽为基于弯道曲率与 norm_line 的启发式裕度 [3.2, 5.5]m（表征推荐走线偏移容忍度，
+      而非视觉语义路缘分割边界）。
     """
     gt_center = wp_lat_m
     near_bend = wp_lat_m[:, :min(5, wp_lat_m.shape[1])].abs().max(
@@ -123,35 +124,6 @@ def corridor_loss(
     return l_c + 0.5 * l_w
 
 
-def _atomic_torch_save(obj, path: str):
-    tmp = f"{path}.{os.getpid()}.tmp"
-    try:
-        torch.save(obj, tmp)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-        raise
-
-
-def _atomic_json_save(obj, path: str):
-    tmp = f"{path}.{os.getpid()}.tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-        raise
-
-
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="P3-3 WoTE-lite 可行驶走廊世界模型头自监督训练")
     p.add_argument("--dataset-dir", default="../data/dataset")
@@ -172,11 +144,25 @@ def main():
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     import train_fh6 as tfh6
     import train_v4 as t4
-    from ckpt_utils import load_checkpoint_state_dict
+    from ckpt_utils import (
+        atomic_json_save,
+        atomic_torch_save,
+        file_sha256,
+        load_checkpoint_state_dict,
+    )
     from model_v4 import DrivingNetV4
 
     args = parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
+    with tfh6.OutputDirLock(args.out_dir):
+        return _train_locked(
+            args, tfh6, t4, atomic_json_save, atomic_torch_save,
+            file_sha256, load_checkpoint_state_dict, DrivingNetV4,
+        )
+
+
+def _train_locked(args, tfh6, t4, atomic_json_save, atomic_torch_save,
+                  file_sha256, load_checkpoint_state_dict, DrivingNetV4):
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -186,9 +172,19 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     bundle = tfh6.load_dataset_bundle(
         args.dataset_dir, index_file=args.index_file, drop_dirty=True)
-    train_wp_df = bundle["train_df"][bundle["train_df"]["wp_valid"] > 0.5].reset_index(drop=True)
-    val_wp_df = bundle["val_df"][bundle["val_df"]["wp_valid"] > 0.5].reset_index(drop=True)
-    print(f"[P3-3] 走廊头有效航点: 训练 {len(train_wp_df)} / 验证 {len(val_wp_df)}, device={device}")
+    wp_cols = []
+    for i in range(t4.N_WAYPOINTS):
+        wp_cols.extend([f"wp{i}_lat", f"wp{i}_fwd"])
+
+    def _finite_mask(df):
+        vals = df[wp_cols].to_numpy(dtype=np.float32)
+        return (df["wp_valid"].to_numpy() > 0.5) & np.isfinite(vals).all(axis=1)
+
+    train_wp_df = bundle["train_df"][_finite_mask(bundle["train_df"])].reset_index(drop=True)
+    val_wp_df = bundle["val_df"][_finite_mask(bundle["val_df"])].reset_index(drop=True)
+    if len(train_wp_df) == 0:
+        raise ValueError("训练集无 wp_valid > 0.5 且坐标有限的样本，无法训练 V5 走廊头")
+    print(f"[P3-3] 走廊头有效有限航点: 训练 {len(train_wp_df)} / 验证 {len(val_wp_df)}, device={device}")
 
     model = DrivingNetV4(
         n_line_outputs=t4.N_LINE_OUTPUTS, frame_stack=t4.FRAME_STACK,
@@ -212,10 +208,11 @@ def main():
     val_ds = t4.DrivingDataset(
         val_wp_df, augment=False, packed_store=bundle["store"],
         prev_throttle_augment_prob=0.0, command_training=False, return_next=True, n_future=0)
+    use_drop_last = len(train_ds) >= args.batch_size
     train_loader = torch.utils.data.DataLoader(
         train_ds, batch_size=args.batch_size, shuffle=True,
         num_workers=args.num_workers, pin_memory=False,
-        persistent_workers=args.num_workers > 0, drop_last=True)
+        persistent_workers=args.num_workers > 0, drop_last=use_drop_last)
     val_loader = torch.utils.data.DataLoader(
         val_ds, batch_size=args.batch_size, shuffle=False, num_workers=0, pin_memory=False)
 
@@ -319,8 +316,13 @@ def main():
           f"预测={pred_mae:.3f}m, rollout一致性MAE={roll_cons_mae:.3f}m, "
           f"走廊解码+rollout耗时={avg_ms:.3f}ms", flush=True)
 
-    _atomic_torch_save(corridor_head.state_dict(), os.path.join(args.out_dir, "corridor_head_v5.pt"))
-    _atomic_json_save({
+    ckpt_path = os.path.join(args.out_dir, "corridor_head_v5.pt")
+    meta_path = os.path.join(args.out_dir, "corridor_train_meta.json")
+    run_id = f"{os.getpid()}_{time.time_ns()}"
+    atomic_torch_save(corridor_head.state_dict(), ckpt_path)
+    atomic_json_save({
+        "run_id": run_id,
+        "corridor_semantics": "path_deviation_prior_from_recorded_waypoints_and_heuristic_margin",
         "base_ckpt": args.base_ckpt,
         "dataset_dir": args.dataset_dir,
         "index_file": os.path.basename(bundle["index_path"]),
@@ -331,8 +333,9 @@ def main():
         "val_pred_center_mae_m": round(pred_mae, 4) if pred_mae is not None else None,
         "val_rollout_consistency_mae_m": round(roll_cons_mae, 4) if roll_cons_mae is not None else None,
         "avg_decode_plus_rollout_ms": round(avg_ms, 3) if avg_ms is not None else None,
-    }, os.path.join(args.out_dir, "corridor_train_meta.json"))
-    print(f"[P3-3] V5 走廊头已保存至 {args.out_dir}", flush=True)
+        "corridor_head_sha256": file_sha256(ckpt_path),
+    }, meta_path)
+    print(f"[P3-3] V5 走廊头已原子发布至 {args.out_dir} (run_id={run_id})", flush=True)
     return 0
 
 

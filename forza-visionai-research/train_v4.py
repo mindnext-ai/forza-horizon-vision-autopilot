@@ -20,6 +20,7 @@ import json
 import os
 import random
 import sys
+import tempfile
 import time
 
 import cv2
@@ -29,6 +30,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 
+from ckpt_utils import file_sha256
 from model_v4 import DrivingNetV4, FC1_DIM, N_WP_DIMS, CTRL_LINE_SCALE
 from vla_v3 import DRIVING_COMMANDS, N_DEFAULT_COMMANDS, command_index
 from trajectory_head_v4 import trajectory_matching_loss
@@ -457,6 +459,57 @@ def make_split(df, val_frac, gap_frac):
     return train_idx, val_idx
 
 
+class _PackBuildLock:
+    """进程级打包排他锁，防止多进程并发读写混杂 PackedJpegStore 生成代次。"""
+
+    def __init__(self, lock_path: str, timeout_s: float = 120.0):
+        self.lock_path = lock_path
+        self.timeout_s = timeout_s
+        self._fp = None
+
+    def __enter__(self):
+        os.makedirs(os.path.dirname(os.path.abspath(self.lock_path)), exist_ok=True)
+        fp = open(self.lock_path, "a+b")
+        deadline = time.perf_counter() + self.timeout_s
+        while True:
+            try:
+                fp.seek(0, os.SEEK_END)
+                if fp.tell() == 0:
+                    fp.write(b"0")
+                    fp.flush()
+                fp.seek(0)
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(fp.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fp.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self._fp = fp
+                return self
+            except OSError:
+                if time.perf_counter() >= deadline:
+                    fp.close()
+                    raise RuntimeError(f"等待打包锁超时: {self.lock_path}")
+                time.sleep(0.05)
+
+    def __exit__(self, *args):
+        if self._fp is None:
+            return
+        try:
+            self._fp.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(self._fp.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self._fp.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        finally:
+            self._fp.close()
+            self._fp = None
+
+
 class PackedJpegStore:
     def __init__(self, images_dir, rel_paths, cache_dir, store_prefix):
         unique_paths = sorted(set(rel_paths))
@@ -464,18 +517,55 @@ class PackedJpegStore:
         self.blob_path = f"{store_prefix}.bin"
         offsets_path = f"{store_prefix}.offsets.npy"
         paths_path = f"{store_prefix}.paths.json"
-        reuse = False
-        if os.path.exists(self.blob_path) and os.path.exists(offsets_path) and os.path.exists(paths_path):
-            with open(paths_path, "r", encoding="utf-8") as f:
-                reuse = json.load(f) == unique_paths
-        if reuse:
-            self.offsets = np.load(offsets_path)
-            print(f"复用图像库: {self.blob_path}")
-        else:
-            self._build(images_dir, unique_paths, cache_dir, offsets_path, paths_path)
+        manifest_path = f"{store_prefix}.manifest.json"
+        lock_dir = os.path.dirname(os.path.abspath(store_prefix))
+        lock_path = os.path.join(lock_dir, ".packed_build.lock")
+        with _PackBuildLock(lock_path):
+            reuse = False
+            offsets = None
+            if (
+                os.path.exists(self.blob_path)
+                and os.path.exists(offsets_path)
+                and os.path.exists(paths_path)
+            ):
+                try:
+                    with open(paths_path, "r", encoding="utf-8") as f:
+                        paths_ok = json.load(f) == unique_paths
+                    offsets_cand = np.load(offsets_path)
+                    blob_size = os.path.getsize(self.blob_path)
+                    offsets_ok = (
+                        offsets_cand.ndim == 1
+                        and len(offsets_cand) == len(unique_paths) + 1
+                        and int(offsets_cand[0]) == 0
+                        and bool(np.all(np.diff(offsets_cand) >= 0))
+                        and int(offsets_cand[-1]) == blob_size
+                    )
+                    manifest_ok = True
+                    if os.path.exists(manifest_path):
+                        with open(manifest_path, "r", encoding="utf-8") as mf:
+                            man = json.load(mf)
+                        manifest_ok = (
+                            isinstance(man, dict)
+                            and int(man.get("n_images", -1)) == len(unique_paths)
+                            and int(man.get("blob_bytes", -1)) == blob_size
+                            and man.get("offsets_sha256") == file_sha256(offsets_path)
+                            and man.get("paths_sha256") == file_sha256(paths_path)
+                        )
+                    if paths_ok and offsets_ok and manifest_ok:
+                        reuse = True
+                        offsets = offsets_cand
+                except (OSError, ValueError, json.JSONDecodeError):
+                    reuse = False
+            if reuse:
+                self.offsets = offsets
+                print(f"复用图像库: {self.blob_path}")
+            else:
+                self._build(images_dir, unique_paths, cache_dir,
+                            offsets_path, paths_path, manifest_path)
         self._blob = None
 
-    def _build(self, images_dir, unique_paths, cache_dir, offsets_path, paths_path):
+    def _build(self, images_dir, unique_paths, cache_dir,
+               offsets_path, paths_path, manifest_path):
         from concurrent.futures import ThreadPoolExecutor
         n = len(unique_paths)
         print(f"打包图像库: {n} 张 -> {self.blob_path}")
@@ -505,36 +595,74 @@ class PackedJpegStore:
             _ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])
             return buf.tobytes()
 
-        pid = os.getpid()
-        tmp_blob = f"{self.blob_path}.{pid}.tmp"
-        tmp_offsets = f"{offsets_path}.{pid}.tmp"
-        tmp_paths = f"{paths_path}.{pid}.tmp"
+        parent = os.path.dirname(os.path.abspath(self.blob_path))
+        base = os.path.basename(self.blob_path)
+        os.makedirs(parent, exist_ok=True)
         offsets = np.zeros(n + 1, dtype=np.int64)
+        tmp_files = []
+
+        def _mk_tmp(tag: str) -> str:
+            fd, p = tempfile.mkstemp(dir=parent, prefix=f".{base}.{tag}.", suffix=".tmp")
+            os.close(fd)
+            tmp_files.append(p)
+            return p
+
         try:
-            with open(tmp_blob, "wb") as blob, ThreadPoolExecutor(max_workers=1) as ex:
+            fd_blob, tmp_blob = tempfile.mkstemp(dir=parent, prefix=f".{base}.bin.", suffix=".tmp")
+            tmp_files.append(tmp_blob)
+            with os.fdopen(fd_blob, "wb") as blob, ThreadPoolExecutor(max_workers=1) as ex:
                 for i, data in enumerate(ex.map(encode, unique_paths)):
                     blob.write(data)
                     offsets[i + 1] = offsets[i] + len(data)
                     if (i + 1) % 10000 == 0 or i + 1 == n:
                         print(f"  打包: {i + 1}/{n}")
+                blob.flush()
             if int(offsets[-1]) != os.path.getsize(tmp_blob):
                 raise RuntimeError("打包图像库大小校验不一致，中止发布")
+
+            tmp_offsets = _mk_tmp("off")
             with open(tmp_offsets, "wb") as f:
                 np.save(f, offsets)
+            tmp_paths = _mk_tmp("paths")
             with open(tmp_paths, "w", encoding="utf-8") as f:
                 json.dump(unique_paths, f)
+            tmp_manifest = _mk_tmp("man")
+            manifest = {
+                "version": 1,
+                "generation": f"{os.getpid()}_{time.time_ns()}",
+                "n_images": n,
+                "blob_bytes": int(offsets[-1]),
+                "offsets_sha256": file_sha256(tmp_offsets),
+                "paths_sha256": file_sha256(tmp_paths),
+            }
+            with open(tmp_manifest, "w", encoding="utf-8") as f:
+                json.dump(manifest, f, ensure_ascii=False, indent=2)
+
+            if os.path.exists(manifest_path):
+                os.remove(manifest_path)
             os.replace(tmp_blob, self.blob_path)
             os.replace(tmp_offsets, offsets_path)
             os.replace(tmp_paths, paths_path)
+            os.replace(tmp_manifest, manifest_path)
             self.offsets = offsets
         except BaseException:
-            for p_tmp in (tmp_blob, tmp_offsets, tmp_paths):
+            for p_tmp in tmp_files:
                 if os.path.exists(p_tmp):
                     try:
                         os.remove(p_tmp)
                     except OSError:
                         pass
             raise
+
+    def close(self):
+        if self._blob is not None:
+            mmap_obj = getattr(self._blob, "_mmap", None)
+            self._blob = None
+            if mmap_obj is not None:
+                try:
+                    mmap_obj.close()
+                except OSError:
+                    pass
 
     def __getstate__(self):
         d = self.__dict__.copy()

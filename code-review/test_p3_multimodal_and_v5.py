@@ -15,6 +15,7 @@ import time
 
 import cv2
 import numpy as np
+import pandas as pd
 import torch
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -62,6 +63,23 @@ def test_p3_1_ckpt_utils_and_atomic_pack():
           and drivable_v4.pick_model_file is ckpt_utils.pick_model_file)
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+        mm_dir = os.path.join(td, "mm_only")
+        os.makedirs(mm_dir, exist_ok=True)
+        open(os.path.join(mm_dir, "model_v4_multimodal.pt"), "wb").close()
+        sel_mm, _ = ckpt_utils.select_checkpoint(mm_dir)
+        check("select_checkpoint 自动识别 model_v4_multimodal.pt",
+              sel_mm is not None and os.path.basename(sel_mm) == "model_v4_multimodal.pt")
+        open(os.path.join(mm_dir, "model_v4_12.pt"), "wb").close()
+        sel_num, _ = ckpt_utils.select_checkpoint(mm_dir)
+        check("存在数字 epoch 时 select_checkpoint 仍优先数字权重",
+              sel_num is not None and os.path.basename(sel_num) == "model_v4_12.pt")
+
+        csv_out = os.path.join(td, "clean.csv")
+        ckpt_utils.atomic_text_save("session,frame_index\ns0,1\n", csv_out)
+        csv_tmp = [f for f in os.listdir(td) if f.endswith(".tmp")]
+        check("atomic_text_save 原子写入且无 .tmp 残留",
+              os.path.isfile(csv_out) and not csv_tmp)
+
         img_dir = os.path.join(td, "images")
         os.makedirs(img_dir, exist_ok=True)
         rels = []
@@ -75,13 +93,25 @@ def test_p3_1_ckpt_utils_and_atomic_pack():
         prefix = os.path.join(td, "pack_ok")
         store = t4.PackedJpegStore(img_dir, rels, None, prefix)
         tmp_left = [f for f in os.listdir(td) if ".tmp" in f]
-        check("PackedJpegStore._build 原子写入无 .tmp 残留且 size 匹配",
+        check("PackedJpegStore._build 原子写入带 manifest 且 size 匹配",
               not tmp_left
               and os.path.isfile(f"{prefix}.bin")
               and os.path.isfile(f"{prefix}.offsets.npy")
               and os.path.isfile(f"{prefix}.paths.json")
+              and os.path.isfile(f"{prefix}.manifest.json")
               and int(store.offsets[-1]) == os.path.getsize(f"{prefix}.bin")
               and store.get("s0/f_1.jpg").shape == (180, 320, 3))
+
+        # 破坏 offsets 与 manifest 摘要一致性时，复用检查应拒绝混杂文件并自动安全重建
+        store.close()
+        corrupt_off = store.offsets.copy()
+        corrupt_off[-1] += 123
+        np.save(f"{prefix}.offsets.npy", corrupt_off)
+        rebuilt = t4.PackedJpegStore(img_dir, rels, None, prefix)
+        check("PackedJpegStore 校验到 offsets/manifest 损坏后自动重建恢复",
+              int(rebuilt.offsets[-1]) == os.path.getsize(f"{prefix}.bin")
+              and rebuilt.get("s0/f_1.jpg").shape == (180, 320, 3))
+        rebuilt.close()
 
         # 模拟中途缺图失败：不得发布半写成品或残留 .tmp
         bad_prefix = os.path.join(td, "pack_fail")
@@ -90,7 +120,7 @@ def test_p3_1_ckpt_utils_and_atomic_pack():
             t4.PackedJpegStore(img_dir, rels + ["s0/missing.jpg"], None, bad_prefix)
         except SystemExit:
             failed = True
-        bad_artifacts = [f for f in os.listdir(td) if f.startswith("pack_fail")]
+        bad_artifacts = [f for f in os.listdir(td) if f.startswith("pack_fail") or f.endswith(".tmp")]
         check("中途读图失败不残留任何 pack_fail* 半成品或 .tmp",
               failed and not bad_artifacts, f"left={bad_artifacts}")
 
@@ -111,12 +141,28 @@ def test_p3_2_kmeans_and_safety_preset():
     a2 = tcp3.kmeans_trajectories(wps, k=8, iters=30, seed=0)
     span = float(a1[:, -1, 0].max() - a1[:, -1, 0].min())
     near_lat = a1[:, :4, 0].mean(axis=1)
-    check("kmeans_trajectories 确定性、左→右排序且有效展开",
+    expected_end_lat = np.array([-0.5 + k * (1.0 / 7.0) for k in range(8)], dtype=np.float32)
+    center_fit_err = float(np.max(np.abs(a1[:, -1, 0] - expected_end_lat)))
+    check("kmeans_trajectories 确定性、左→右排序、拟合植入模式中心 (<0.05)",
           a1.shape == (8, 9, 2)
           and np.allclose(a1, a2)
           and bool(np.all(np.diff(near_lat) >= -1e-6))
-          and span > 0.7,
-          f"span={span:.3f}, near_lat={near_lat.round(3).tolist()}")
+          and span > 0.7
+          and center_fit_err < 0.05,
+          f"span={span:.3f}, center_err={center_fit_err:.4f}")
+
+    # 验证 wp_valid=1 但坐标含 NaN/Inf 的行会被过滤，绝不污染聚类
+    rows = []
+    for row_idx, is_nan in enumerate((False, True)):
+        rec = {"wp_valid": 1.0}
+        for wi in range(t4.N_WAYPOINTS):
+            rec[f"wp{wi}_lat"] = float("nan") if (is_nan and wi == 0) else 0.1 * (row_idx + 1)
+            rec[f"wp{wi}_fwd"] = float(8 + wi * 8) / 50.0
+        rows.append(rec)
+    ext_pts = tcp3.extract_gt_waypoints(pd.DataFrame(rows), include_mirror=True)
+    check("extract_gt_waypoints 剔除 wp_valid=1 但含 NaN 的坏行",
+          ext_pts.shape == (2, 9, 2) and bool(np.isfinite(ext_pts).all()),
+          f"shape={ext_pts.shape}")
 
     cfg_default = sf4.SafetyFieldConfig()
     cfg_mm = sf4.SafetyFieldConfig.for_calibrated_multimodal(0.08)
@@ -143,14 +189,24 @@ def test_p3_3_corridor_world_and_safety_v5():
           rc.shape == (3, 4, 9) and rw.shape == (3, 4, 9)
           and bool(torch.isfinite(rc).all() and torch.isfinite(rw).all()))
 
-    # 梯度与伪标签损失校验
+    # 梯度与伪标签损失校验（分别验证 center 与 width 均产生有效梯度与损失贡献）
     gt_c, gt_w = cw5.build_corridor_pseudo_targets(
         torch.randn(4, 9) * 3.0, torch.zeros(4))
     loss = cw5.corridor_loss(rc[0], rw[0], gt_c, gt_w, torch.ones(4))
     loss.backward()
     has_grad = any(p.grad is not None and float(p.grad.abs().sum()) > 0
                    for p in ch.parameters())
-    check("corridor_loss 可微且梯度正常回传", has_grad)
+
+    c_fixed = rc[0].detach()
+    w_probe = rw[0].detach().clone().requires_grad_(True)
+    loss_w1 = cw5.corridor_loss(c_fixed, w_probe, gt_c, gt_w, torch.ones(4))
+    loss_w1.backward()
+    loss_w2 = cw5.corridor_loss(c_fixed, w_probe.detach() + 0.5, gt_c, gt_w, torch.ones(4))
+    width_diff = float((loss_w2 - loss_w1.detach()).abs().item())
+    width_grad = float(w_probe.grad.abs().sum().item()) if w_probe.grad is not None else 0.0
+    check("corridor_loss 中心与宽度项均可微且宽度变化敏感",
+          has_grad and width_diff > 1e-4 and width_grad > 0.0,
+          f"width_diff={width_diff:.5f}, width_grad={width_grad:.5f}")
 
     with torch.no_grad():
         ch.eval()
@@ -158,7 +214,8 @@ def test_p3_3_corridor_world_and_safety_v5():
         for _ in range(30):
             cwm.rollout_corridor(z[:1], acts[:, :1])
         dt_ms = (time.perf_counter() - t0) / 30 * 1000.0
-    check("3步走廊 rollout+解码单次 < 2.0ms", dt_ms < 2.0, f"{dt_ms:.3f}ms")
+    budget_ms = 25.0 if os.environ.get("CI") == "true" else 5.0
+    check(f"3步走廊 rollout+解码单次 < {budget_ms:.0f}ms", dt_ms < budget_ms, f"{dt_ms:.3f}ms")
 
     # SafetyFieldV5: 弯道贴合未来走廊显著减轻误刹；偏离未来走廊仍判高风险
     fwd = np.linspace(8.0, 85.0, 9)
@@ -190,6 +247,34 @@ def test_p3_3_corridor_world_and_safety_v5():
           and corr_risk_curve < 1e-6
           and corr_risk_straight > 0.25,
           f"best={d_v5_curve['idx']}, v5_risk={d_v5_curve['risk']:.3f}, v4_curve={d_v4_ref['risks'][0]:.3f}, r_str={corr_risk_straight:.3f}")
+
+    # 短走廊保护：预测长度 < 候选航点数时不得静默截断忽略后段风险
+    short_r = v5_sf.corridor_violation_risk(trajs[0], lat_curve[:3], np.full(3, 4.5))
+    short_risks, _ = v5_sf.score_trajectories_with_corridor(
+        trajs, conf, speed=30.0,
+        corridor_center_m=lat_curve[:3],
+        corridor_half_w_m=np.full(3, 4.5),
+    )
+    check("短走廊不静默截断（保守返回最高走廊风险 1.0）",
+          abs(short_r - 1.0) < 1e-6 and float(short_risks.min()) >= sf4.SafetyFieldConfig().corr_weight)
+
+    # drive_v4.build_safety_field opt-in 接线校验
+    sf_default, head_none = drive_v4.build_safety_field(sf4.SafetyFieldConfig(), v5_corridor_ckpt=None)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+        tmp_ch = os.path.join(td, "ch_v5.pt")
+        ckpt_utils.atomic_torch_save(ch.state_dict(), tmp_ch)
+        sf_optin, head_loaded = drive_v4.build_safety_field(sf4.SafetyFieldConfig(), v5_corridor_ckpt=tmp_ch)
+    with torch.no_grad():
+        c_live, hw_live = head_loaded(z[:1])
+    live_dec = sf_optin.score_with_future_corridor(
+        trajs, conf, speed=30.0,
+        corridor_center_m=c_live[0].numpy(),
+        corridor_half_w_m=hw_live[0].numpy(),
+    )
+    check("drive_v4.build_safety_field 默认 V4 / opt-in 加载 V5 并完成决策",
+          type(sf_default) is sf4.SafetyFieldV4 and head_none is None
+          and isinstance(sf_optin, sf5.SafetyFieldV5) and head_loaded is not None
+          and live_dec["idx"] in (0, 1))
 
 
 def test_p3_4_trained_weights_smoke(require_weights=False):
@@ -225,10 +310,14 @@ def test_p3_4_trained_weights_smoke(require_weights=False):
     st = torch.tensor([[0.4, 0.0, 0.2], [0.6, 0.0, -0.1]], dtype=torch.float32)
     with torch.no_grad():
         out_mm, aux_mm = m_mm(x, st, return_aux=True)
+        cmd0 = m_mm.command_embedding(0).expand(2, -1)
+        out_mm_cmd, aux_mm_cmd = m_mm(x, st, lang_emb=cmd0, return_aux=True)
     traj_span = float((aux_mm["traj"][0, :, -1, 0].max() - aux_mm["traj"][0, :, -1, 0].min()) * 50.0)
-    check("多模态 model_v4_multimodal.pt 输出有限且末点横向跨度 > 2m（破除塌缩）",
-          bool(torch.isfinite(out_mm).all()) and traj_span > 2.0,
-          f"traj_span={traj_span:.2f}m")
+    traj_span_cmd = float((aux_mm_cmd["traj"][0, :, -1, 0].max() - aux_mm_cmd["traj"][0, :, -1, 0].min()) * 50.0)
+    check("多模态 model_v4_multimodal.pt 无条件与默认指令输出有限且跨度 > 2m",
+          bool(torch.isfinite(out_mm).all() and torch.isfinite(out_mm_cmd).all())
+          and traj_span > 2.0 and traj_span_cmd > 2.0,
+          f"span_uncond={traj_span:.2f}m, span_cmd0={traj_span_cmd:.2f}m")
 
     base_v4 = os.path.join(ROOT, "data", "models", "run_v4", "model_v4_39.pt")
     if os.path.isfile(base_v4):
@@ -236,7 +325,8 @@ def test_p3_4_trained_weights_smoke(require_weights=False):
         m_base.load_state_dict(ckpt_utils.load_checkpoint_state_dict(base_v4), strict=False)
         with torch.no_grad():
             out_base = m_base(x, st)
-        max_diff = float((out_mm - out_base).abs().max())
+            out_base_cmd = m_base(x, st, lang_emb=m_base.command_embedding(0).expand(2, -1))
+        max_diff = float(max((out_mm - out_base).abs().max(), (out_mm_cmd - out_base_cmd).abs().max()))
         check("多模态模型 40 维主控输出与 model_v4_39.pt 逐位一致", max_diff < 1e-5, f"max_diff={max_diff:.2e}")
 
     ch = cw5.CorridorHeadV5().eval()

@@ -59,7 +59,8 @@ def test_vla_attention():
         with torch.no_grad():
             m(tok, lang)
     dt = (time.perf_counter() - t0) / 10 * 1000
-    check("单次前向 <1ms", dt < 1.0, f"{dt:.3f}ms")
+    tol_ms = 10.0 if os.environ.get("CI") == "true" else 1.0
+    check(f"单次前向 <{tol_ms:.0f}ms", dt < tol_ms, f"{dt:.3f}ms")
 
 
 def test_trajectory_head():

@@ -29,19 +29,37 @@ import torch.nn.functional as F
 import eval_p2_calibration as evalp2
 import train_fh6 as tfh6
 import train_v4 as t4
-from ckpt_utils import load_checkpoint_state_dict
+from ckpt_utils import (
+    atomic_json_save,
+    atomic_numpy_save,
+    atomic_torch_save,
+    file_sha256,
+    load_checkpoint_state_dict,
+)
 from model_v4 import DrivingNetV4
 
 
-def extract_gt_waypoints(df, include_mirror: bool = True) -> np.ndarray:
-    """从派生列后的 DataFrame 提取有效航点 (N, 9, 2)，可选拼入左右镜像扩充。"""
-    ok = df["wp_valid"].to_numpy() > 0.5
-    if not np.any(ok):
-        raise ValueError("数据集中无 wp_valid > 0.5 的有效航点样本")
+def _wp_columns():
     cols = []
     for i in range(t4.N_WAYPOINTS):
         cols.extend([f"wp{i}_lat", f"wp{i}_fwd"])
-    pts = df.loc[ok, cols].to_numpy(dtype=np.float32).reshape(-1, t4.N_WAYPOINTS, 2)
+    return cols
+
+
+def finite_wp_mask(df) -> np.ndarray:
+    """筛选 wp_valid > 0.5 且全部航点坐标均为有限数值的样本掩码。"""
+    cols = _wp_columns()
+    wp_vals = df[cols].to_numpy(dtype=np.float32)
+    valid_flag = df["wp_valid"].to_numpy() > 0.5
+    return valid_flag & np.isfinite(wp_vals).all(axis=1)
+
+
+def extract_gt_waypoints(df, include_mirror: bool = True) -> np.ndarray:
+    """从派生列后的 DataFrame 提取有效且有限的航点 (N, 9, 2)，可选拼入左右镜像扩充。"""
+    ok = finite_wp_mask(df)
+    if not np.any(ok):
+        raise ValueError("数据集中无 wp_valid > 0.5 且坐标有限的有效航点样本")
+    pts = df.loc[ok, _wp_columns()].to_numpy(dtype=np.float32).reshape(-1, t4.N_WAYPOINTS, 2)
     if include_mirror:
         mir = pts.copy()
         mir[:, :, 0] = -mir[:, :, 0]
@@ -144,36 +162,8 @@ def multimodal_candidate_loss(pred_traj: torch.Tensor, conf_logits: torch.Tensor
     }
 
 
-def _atomic_torch_save(obj, path: str):
-    tmp = f"{path}.{os.getpid()}.tmp"
-    try:
-        torch.save(obj, tmp)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-        raise
-
-
-def _atomic_json_save(obj, path: str):
-    tmp = f"{path}.{os.getpid()}.tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-        raise
-
-
-def _eval_multimodal(model, val_loader, device, max_batches=60):
+def _eval_multimodal(model, val_loader, device, max_batches=60,
+                     lang_emb_single: torch.Tensor = None):
     was_train = model.candidate_head.training
     model.eval()
     line_hi = 2 + t4.N_LINE_OUTPUTS
@@ -192,7 +182,12 @@ def _eval_multimodal(model, val_loader, device, max_batches=60):
             img = img[valid].to(device)
             state = state[valid].to(device)
             wp_gt = target[valid, line_hi:wp_hi].view(-1, t4.N_WAYPOINTS, 2).to(device)
-            _, aux = model(img, state, return_aux=True)
+            lang_b = (
+                lang_emb_single.expand(img.shape[0], -1)
+                if lang_emb_single is not None
+                else None
+            )
+            _, aux = model(img, state, lang_emb=lang_b, return_aux=True)
             traj, conf = aux["traj"], aux["conf"]
             ade = torch.linalg.vector_norm(
                 traj - wp_gt.unsqueeze(1), dim=-1
@@ -235,6 +230,8 @@ def parse_args(argv=None):
     p.add_argument("--anchor-weight", type=float, default=0.05)
     p.add_argument("--diversity-weight", type=float, default=0.30)
     p.add_argument("--diversity-margin", type=float, default=0.06)
+    p.add_argument("--lang-cond-prob", type=float, default=0.75,
+                   help="训练 batch 注入 VLA 指令嵌入的概率（对齐 drive_v4 默认 VLA 推理分布）")
     p.add_argument("--num-workers", type=int, default=2)
     p.add_argument("--seed", type=int, default=0)
     return p.parse_args(argv)
@@ -244,6 +241,11 @@ def main():
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     args = parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
+    with tfh6.OutputDirLock(args.out_dir):
+        return _train_locked(args)
+
+
+def _train_locked(args):
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -253,9 +255,13 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     bundle = tfh6.load_dataset_bundle(
         args.dataset_dir, index_file=args.index_file, drop_dirty=True)
-    train_wp_df = bundle["train_df"][bundle["train_df"]["wp_valid"] > 0.5].reset_index(drop=True)
-    val_wp_df = bundle["val_df"][bundle["val_df"]["wp_valid"] > 0.5].reset_index(drop=True)
-    print(f"[P3-2] 有效航点样本: 训练 {len(train_wp_df)} / 验证 {len(val_wp_df)}, device={device}")
+    tr_df = bundle["train_df"]
+    va_df = bundle["val_df"]
+    train_wp_df = tr_df[finite_wp_mask(tr_df)].reset_index(drop=True)
+    val_wp_df = va_df[finite_wp_mask(va_df)].reset_index(drop=True)
+    if len(train_wp_df) == 0:
+        raise ValueError("训练集无 wp_valid > 0.5 且坐标有限的样本，无法训练多模态候选头")
+    print(f"[P3-2] 有效有限航点样本: 训练 {len(train_wp_df)} / 验证 {len(val_wp_df)}, device={device}")
 
     gt_wps = extract_gt_waypoints(train_wp_df, include_mirror=True)
     anchors = kmeans_trajectories(
@@ -263,12 +269,6 @@ def main():
     lat_span_m = float((anchors[:, -1, 0].max() - anchors[:, -1, 0].min()) * t4.WAYPOINT_NORM_DIVISOR)
     print(f"[P3-2] K-Means K={t4.V4_N_CANDIDATES} 完成，最远航点横向跨度={lat_span_m:.2f}m, "
           f"各锚点末点 lat(m)={[round(float(a[-1, 0] * t4.WAYPOINT_NORM_DIVISOR), 1) for a in anchors]}")
-
-    anchors_path = os.path.join(args.out_dir, "anchors_kmeans.npy")
-    tmp_anch = f"{anchors_path}.{os.getpid()}.tmp"
-    with open(tmp_anch, "wb") as f:
-        np.save(f, anchors)
-    os.replace(tmp_anch, anchors_path)
 
     model = DrivingNetV4(
         n_line_outputs=t4.N_LINE_OUTPUTS, frame_stack=t4.FRAME_STACK,
@@ -293,6 +293,7 @@ def main():
         nn.init.normal_(model.candidate_head.traj_out.bias, std=0.002)
         nn.init.zeros_(model.candidate_head.conf_out.weight)
         nn.init.zeros_(model.candidate_head.conf_out.bias)
+        cmd_embs = model.precompute_command_embeddings().detach()
 
     train_ds = t4.DrivingDataset(
         train_wp_df, augment=True, packed_store=bundle["store"],
@@ -300,10 +301,11 @@ def main():
     val_ds = t4.DrivingDataset(
         val_wp_df, augment=False, packed_store=bundle["store"],
         prev_throttle_augment_prob=0.0, command_training=False, return_next=False)
+    use_drop_last = len(train_ds) >= args.batch_size
     train_loader = torch.utils.data.DataLoader(
         train_ds, batch_size=args.batch_size, shuffle=True,
         num_workers=args.num_workers, pin_memory=False,
-        persistent_workers=args.num_workers > 0, drop_last=True)
+        persistent_workers=args.num_workers > 0, drop_last=use_drop_last)
     val_loader = torch.utils.data.DataLoader(
         val_ds, batch_size=args.batch_size, shuffle=False,
         num_workers=0, pin_memory=False)
@@ -329,10 +331,19 @@ def main():
         state = state.to(device)
         wp_gt = target[:, line_hi:wp_hi].view(-1, t4.N_WAYPOINTS, 2).to(device)
 
+        batch_lang = None
+        if random.random() < args.lang_cond_prob:
+            bsz = img.shape[0]
+            if random.random() < 0.6:
+                batch_lang = cmd_embs[0:1].expand(bsz, -1)
+            else:
+                r_idx = torch.randint(0, cmd_embs.shape[0], (bsz,), device=device)
+                batch_lang = cmd_embs[r_idx]
+
         with torch.no_grad():
-            _, aux = model(img, state, return_aux=True)
+            _, aux = model(img, state, lang_emb=batch_lang, return_aux=True)
         feat = aux["fc1"].detach()
-        pred_traj, conf_logits = model.candidate_head(feat, state)
+        pred_traj, conf_logits = model.candidate_head(feat, state, lang_emb=batch_lang)
         loss, m = multimodal_candidate_loss(
             pred_traj, conf_logits, wp_gt, model.candidate_head.anchors,
             conf_tau=args.conf_tau, anchor_weight=args.anchor_weight,
@@ -351,12 +362,22 @@ def main():
                   f"wta={m['traj_wta']:.4f}  kl={m['conf_kl']:.4f}  "
                   f"div={m['div']:.4f}  {el:.0f}s", flush=True)
 
-    val_calib = _eval_multimodal(model, val_loader, device)
-    print(f"[P3-2] 验证校准汇总: {val_calib}", flush=True)
+    val_calib = _eval_multimodal(model, val_loader, device, lang_emb_single=None)
+    val_calib_cmd0 = _eval_multimodal(model, val_loader, device, lang_emb_single=cmd_embs[0:1])
+    print(f"[P3-2] 验证校准汇总(uncond): {val_calib}", flush=True)
+    print(f"[P3-2] 验证校准汇总(cmd0)  : {val_calib_cmd0}", flush=True)
 
-    _atomic_torch_save(model.state_dict(), os.path.join(args.out_dir, "model_v4_multimodal.pt"))
-    _atomic_torch_save(model.candidate_head.state_dict(), os.path.join(args.out_dir, "candidate_head.pt"))
-    _atomic_json_save({
+    anchors_path = os.path.join(args.out_dir, "anchors_kmeans.npy")
+    mm_ckpt_path = os.path.join(args.out_dir, "model_v4_multimodal.pt")
+    head_ckpt_path = os.path.join(args.out_dir, "candidate_head.pt")
+    meta_path = os.path.join(args.out_dir, "multimodal_train_meta.json")
+    run_id = f"{os.getpid()}_{time.time_ns()}"
+
+    atomic_numpy_save(anchors, anchors_path)
+    atomic_torch_save(model.state_dict(), mm_ckpt_path)
+    atomic_torch_save(model.candidate_head.state_dict(), head_ckpt_path)
+    atomic_json_save({
+        "run_id": run_id,
         "base_ckpt": args.base_ckpt,
         "dataset_dir": args.dataset_dir,
         "index_file": os.path.basename(bundle["index_path"]),
@@ -367,12 +388,19 @@ def main():
         "anchor_weight": args.anchor_weight,
         "diversity_weight": args.diversity_weight,
         "diversity_margin": args.diversity_margin,
+        "lang_cond_prob": args.lang_cond_prob,
         "anchors_end_lat_m": [round(float(a[-1, 0] * t4.WAYPOINT_NORM_DIVISOR), 2) for a in anchors],
         "anchors_lat_span_m": round(lat_span_m, 2),
         "val_calibration": val_calib,
+        "val_calibration_default_cmd": val_calib_cmd0,
+        "artifacts_sha256": {
+            "anchors_kmeans.npy": file_sha256(anchors_path),
+            "model_v4_multimodal.pt": file_sha256(mm_ckpt_path),
+            "candidate_head.pt": file_sha256(head_ckpt_path),
+        },
         "hist_tail": hist[-10:],
-    }, os.path.join(args.out_dir, "multimodal_train_meta.json"))
-    print(f"[P3-2] 多模态权重已保存至 {args.out_dir}", flush=True)
+    }, meta_path)
+    print(f"[P3-2] 多模态权重已原子发布至 {args.out_dir} (run_id={run_id})", flush=True)
     return 0
 
 

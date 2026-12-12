@@ -30,14 +30,25 @@ import sys
 import threading
 import time
 from collections import deque
-from ctypes import wintypes
+try:
+    from ctypes import wintypes
+except (ImportError, ValueError):
+    wintypes = None
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import cv2
-import keyboard
+try:
+    import keyboard
+except ImportError:
+    keyboard = None
 import numpy as np
 import torch
-from windows_capture import Frame, InternalCaptureControl, WindowsCapture
+try:
+    from windows_capture import Frame, InternalCaptureControl, WindowsCapture
+except ImportError:
+    Frame = None
+    InternalCaptureControl = None
+    WindowsCapture = None
 
 from ckpt_utils import load_checkpoint_state_dict, select_checkpoint
 from model_v4 import DrivingNetV4
@@ -237,7 +248,34 @@ def parse_args():
                    help="DrivableHead 权重路径")
     p.add_argument("--depth-gate-weight", type=float, default=0.35,
                    help="深度头测距在 ThreatGate 融合中的权重 (0~1)")
+    p.add_argument("--v5-corridor-ckpt", default=None,
+                   help="可选 V5 WoTE-lite 走廊头权重路径（默认关闭；传入如 ../data/models/run_v5_corridor/corridor_head_v5.pt 时切换为 SafetyFieldV5）")
+    p.add_argument("--v4-conf-weight", type=float, default=0.0,
+                   help="可选候选轨迹置信度风险权重（默认 0.0；配合 P3 多模态权重可设 0.08）")
     return p.parse_args()
+
+
+def build_safety_field(
+    cfg: SafetyFieldConfig,
+    v5_corridor_ckpt: str = None,
+    device="cpu",
+    allow_unsafe_pickle: bool = False,
+):
+    """构造实时风险场实例；显式传入 v5_corridor_ckpt 时切换为 SafetyFieldV5 并加载 CorridorHeadV5。"""
+    if not v5_corridor_ckpt:
+        return SafetyFieldV4(cfg), None
+    from corridor_world_v5 import CorridorHeadV5
+    from safety_field_v5 import SafetyFieldV5
+
+    corridor_head = CorridorHeadV5().to(device)
+    corridor_head.load_state_dict(
+        load_checkpoint_state_dict(
+            v5_corridor_ckpt, device=device, allow_unsafe_pickle=allow_unsafe_pickle
+        ),
+        strict=True,
+    )
+    corridor_head.eval()
+    return SafetyFieldV5(cfg), corridor_head
 
 
 def filter_wpspeed_profile(pred, wpspd_base, n_wp, speed_mps, arcs,
@@ -614,6 +652,8 @@ class TrajectoryOverlay:
             self.back = saved.get("cam_back", self.back)
             self.pitch_deg = saved.get("cam_pitch_deg", self.pitch_deg)
             self.fov_deg = saved.get("cam_fov_deg", self.fov_deg)
+        if keyboard is None:
+            raise RuntimeError("轨迹叠加层需要 keyboard 依赖（仅支持 Windows 实时运行）")
         keyboard.add_hotkey("f2", lambda: self._adj("pitch_deg", -0.5))
         keyboard.add_hotkey("f3", lambda: self._adj("pitch_deg", +0.5))
         keyboard.add_hotkey("f4", lambda: self._adj("h", -0.3))
@@ -892,6 +932,8 @@ class TrajectoryOverlay:
 
 def main():
     args = parse_args()
+    if keyboard is None or WindowsCapture is None:
+        raise RuntimeError("实时驾驶模式需要安装 keyboard 与 windows-capture（仅支持 Windows）")
 
     # ---- 模型目录容错：run_v3 未训练时回退到原版权重目录 ----
     if args.model_file is None:
@@ -1020,14 +1062,24 @@ def main():
     else:
         print("[V3] --no-safety: 安全管道已关闭")
 
-    # ---- V4: 安全风险场（候选轨迹选择 + 世界模型 rollout）----
+    # ---- V4/V5: 安全风险场（候选轨迹选择 + 世界模型 rollout + 可选 opt-in V5 未来走廊）----
     v4_safety = None
+    v5_corridor_head = None
     rollout_worker = None
     if not args.no_v4_safety:
-        v4_safety = SafetyFieldV4(SafetyFieldConfig(
+        sf_cfg = SafetyFieldConfig(
             max_lat_accel=args.v4_max_lat_accel,
             brake_risk_threshold=args.v4_brake_threshold,
-        ))
+            conf_weight=args.v4_conf_weight,
+        )
+        v4_safety, v5_corridor_head = build_safety_field(
+            sf_cfg,
+            v5_corridor_ckpt=args.v5_corridor_ckpt,
+            device=device,
+            allow_unsafe_pickle=args.allow_unsafe_pickle,
+        )
+        if v5_corridor_head is not None:
+            print(f"[V5] 已启用 opt-in 未来走廊安全场: {args.v5_corridor_ckpt}")
         if not args.sync_rollout and args.v4_rollout_steps > 0:
             try:
                 rollout_worker = AsyncRolloutWorker(
@@ -1530,9 +1582,19 @@ def main():
                             rollout_t_danger = rr.get("t_danger", -1)
                         except Exception as e:
                             print(f"[V4] rollout 失败: {e}")
-                    sel = v4_safety.select_safest(
-                        trajs_m, conf_np, speed, danger_score=dscore,
-                        rollout_risk=rollout_risk, wp_valid=wp_valid)
+                    if v5_corridor_head is not None and hasattr(v4_safety, "score_with_future_corridor"):
+                        with torch.no_grad():
+                            c_pred, hw_pred = v5_corridor_head(aux["fc1"])
+                        sel = v4_safety.score_with_future_corridor(
+                            trajs_m, conf_np, speed,
+                            corridor_center_m=c_pred[0].detach().cpu().numpy(),
+                            corridor_half_w_m=hw_pred[0].detach().cpu().numpy(),
+                            danger_score=dscore, rollout_risk=rollout_risk, wp_valid=wp_valid,
+                        )
+                    else:
+                        sel = v4_safety.select_safest(
+                            trajs_m, conf_np, speed, danger_score=dscore,
+                            rollout_risk=rollout_risk, wp_valid=wp_valid)
                     v4_traj_idx = sel["idx"]
                     v4_traj_risk = sel["risk"]
                     v4_traj_steer = sel["steer_traj"]
@@ -1762,7 +1824,8 @@ def main():
         gamepad.reset()
         gamepad.update()
         capture_control.stop()
-        keyboard.unhook_all()
+        if keyboard is not None:
+            keyboard.unhook_all()
         if broadcaster is not None:
             broadcaster.close()
         print("\n已退出")
