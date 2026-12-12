@@ -43,19 +43,22 @@ jobs:
             forza-visionai-research/train_candidates_p3.py \
             forza-visionai-research/corridor_world_v5.py \
             forza-visionai-research/safety_field_v5.py \
+            forza-visionai-research/drive_v5.py \
             code-review/test_p0_fixes.py \
             code-review/test_p1_optimizations.py \
             code-review/test_p2_training_and_fov.py \
             code-review/test_p3_multimodal_and_v5.py \
+            code-review/test_p4_drivable_corridor_and_v5.py \
             code-review/test_v3.py \
             code-review/test_v4.py
 
-      - name: Run P0/P1/P2/P3 and V3/V4 regression suites
+      - name: Run P0/P1/P2/P3/P4 and V3/V4 regression suites
         run: |
           python code-review/test_p0_fixes.py
           python code-review/test_p1_optimizations.py
           python code-review/test_p2_training_and_fov.py
           python code-review/test_p3_multimodal_and_v5.py
+          python code-review/test_p4_drivable_corridor_and_v5.py
           python code-review/test_v3.py
           python code-review/test_v4.py
 
