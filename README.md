@@ -97,10 +97,28 @@ V4 多候选轨迹（灰）+ 最安全轨迹（绿）、**注意力热力图**�
 
 <p align="center"><img src="docs/images/ui/panels-demo.png" width="820"><br><sub>面板样式示意（用合成数据渲染，非真实模型推理输出）</sub></p>
 
+## 工程优化与验证（P0–P3）
+
+- **P0（安全闭环与几何一致性）**：打通 `SpeedGain`/`BlueLineRule` 安全控制链，统一 `vehicle_geometry.py` / `drive_v4.py` 水平 FOV 投影口径，隔离 Grad-CAM 与 `PixOODMonitor`/`AuxVis` hook，强制 `weights_only=True` 安全加载检查点，统一安全层级仲裁与风险配色。
+- **P1（推理热路径与深度融合）**：预计算深度图色标并解耦可视化，新增帧时间戳对齐的深度-几何融合 `ThreatGate`（保守分歧与几何底线保护），以及仅复制 `candidate_head` + `world_model` 的 `AsyncRolloutWorker` 异步推理与 OOM 回退。
+- **P2（训练鲁棒性与 FOV 辅助头重训）**：修复 `train_fh6.py` 并发快照竞态与前端缩放显示，增加 `ReadOnlyPackedStore` / 多库混合采样 / `OutputDirLock` / 原子检查点保存 / 清洗缺帧精确 `frame_index` 对齐；完成 FH4 全量 PixOOD 清洗并按统一水平 FOV 重训 `depth_head.pt`（8000 步）与 `drivable_head.pt`（4000 步）。
+- **P3（CI 底座、K-Means 多模态破塌缩与 V5 WoTE-lite 走廊预测）**：抽离 `ckpt_utils.py`、原子化 `PackedJpegStore._build()`、补齐 `requirements.txt` 与 GitHub Actions CI（`.github/workflows/ci.yml`）；新增 `train_candidates_p3.py`（K-Means 先验锚点 + Winner-Take-All 解决 K=8 模式塌缩，并加入 VLA 指令条件对齐）以及 `corridor_world_v5.py` / `safety_field_v5.py`（基于录制航点+曲率启发式半宽的 WoTE-lite 路径偏移走廊先验，可通过 `drive_v4.py --v5-corridor-ckpt` 显式 opt-in 启用）。
+
+离线回归测试：
+
+```bash
+python code-review/test_p0_fixes.py
+python code-review/test_p1_optimizations.py
+python code-review/test_p2_training_and_fov.py
+python code-review/test_p3_multimodal_and_v5.py
+python code-review/test_v3.py
+python code-review/test_v4.py
+```
+
 ## 环境
 
-- Python 3.10+，PyTorch(CUDA)，OpenCV（Windows 10/11）。
-- 各子项目依赖见其目录下的 `requirements.txt`。
+- Python 3.10+（推荐 3.12），PyTorch(CUDA)，OpenCV（Windows 10/11）。
+- 依赖声明见根目录 `requirements.txt`、`forza-visionai-research/requirements.txt` 与 `智驾数据采集工具/requirements.txt`。
 
 ## 数据集与训练权重（Hugging Face）
 

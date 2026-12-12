@@ -31,6 +31,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ckpt_utils import pick_model_file, resolve_index_path
 from model_v4 import DrivingNetV4
 from depth_v4 import pixel_rays, load_cam_params
 from calibrate_pixood import PackedReader
@@ -106,30 +107,6 @@ class DrivingNetV4Drivable(DrivingNetV4):
 
 # ---------------- 训练 ----------------
 
-def resolve_index_path(dataset_dir, index_file="auto"):
-    """auto 模式下优先选用最新且非空的 index_clean.csv，若已过期则告警回退 index.csv。"""
-    if index_file == "auto":
-        clean_path = os.path.join(dataset_dir, "index_clean.csv")
-        raw_path = os.path.join(dataset_dir, "index.csv")
-        if os.path.isfile(clean_path):
-            clean_empty = os.path.getsize(clean_path) == 0
-            stale = (
-                os.path.isfile(raw_path)
-                and os.path.getmtime(raw_path) > os.path.getmtime(clean_path)
-            )
-            if not clean_empty and not stale:
-                return clean_path
-            reason = "为空" if clean_empty else "早于 index.csv（可能已追加新帧）"
-            print(
-                f"[警告] {clean_path} {reason}，自动回退使用 {raw_path}；建议重跑 filter_ood_frames.py",
-                flush=True,
-            )
-            if os.path.isfile(raw_path):
-                return raw_path
-            return clean_path
-        return raw_path
-    return index_file if os.path.isabs(index_file) else os.path.join(dataset_dir, index_file)
-
 
 def split_train_val_df(df, val_sessions_str="", val_frac=0.15, gap_frac=0.02):
     """按 --val-sessions 或 per-session 时间尾部切分训练/验证集，严格拒绝空分区。"""
@@ -172,26 +149,6 @@ def split_train_val_df(df, val_sessions_str="", val_frac=0.15, gap_frac=0.02):
             f"切分后训练或验证集为空 (train={len(train_df)}, val={len(val_df)})"
         )
     return train_df, val_df, "per_session_tail", val_sessions
-
-
-def pick_model_file(model_dir, override=None):
-    if override:
-        return override if os.path.isabs(override) else os.path.join(model_dir, override)
-    cands = glob.glob(os.path.join(model_dir, "model_v4_*.pt"))
-    if not cands:
-        raise SystemExit("无 model_v4_*.pt")
-    numbered = []
-    for p in cands:
-        m = re.search(r"model_v4_(\d+)\.pt$", p)
-        if m:
-            numbered.append((int(m.group(1)), p))
-    if numbered:
-        return max(numbered, key=lambda x: x[0])[1]
-    for fb in ("model_v4_best.pt", "model_v4_stopped.pt"):
-        fb_path = os.path.join(model_dir, fb)
-        if os.path.isfile(fb_path):
-            return fb_path
-    raise SystemExit("无可用的 model_v4 检查点")
 
 
 def eval_val_drivable(model, val_rows, build_stack, rays, cam,

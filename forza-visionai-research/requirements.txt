@@ -1,0 +1,14 @@
+# forza-visionai-research 核心依赖 (Python 3.10+ / 推荐 3.12)
+# 注：GPU 推理与训练请先安装对应 CUDA 版本的 torch/torchvision
+
+numpy>=1.24
+pandas>=2.0
+opencv-python>=4.8
+torch>=2.2
+torchvision>=0.17
+ultralytics>=8.0
+huggingface-hub>=0.25
+
+# Windows 实车闭环可选依赖（离线测试/训练非必需）：
+# vgamepad>=0.1.0
+# dxcam>=0.0.5

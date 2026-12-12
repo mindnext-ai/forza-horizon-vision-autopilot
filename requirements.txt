@@ -1,0 +1,10 @@
+# Forza Horizon Vision Autopilot - 根环境依赖说明
+#
+# 研究与训练/推理主工程见 forza-visionai-research/requirements.txt
+# 独立游戏数据采集工具见 智驾数据采集工具/requirements.txt
+#
+# 推荐 Python 3.12（Windows 下 CUDA 版 PyTorch 请按需指定 cu124/cu128 源）:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+#   pip install -r forza-visionai-research/requirements.txt
+
+-r forza-visionai-research/requirements.txt
