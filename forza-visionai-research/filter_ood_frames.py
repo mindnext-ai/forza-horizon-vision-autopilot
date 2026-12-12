@@ -22,6 +22,7 @@ import pandas as pd
 import torch
 
 from calibrate_pixood import PackedReader, extract_features, pick_model_file
+from ckpt_utils import atomic_text_save
 from model_v4 import DrivingNetV4
 from pixood_v4 import PixOODMonitor
 
@@ -119,7 +120,7 @@ def main():
 
     out_df = pd.DataFrame(rows, columns=["session", "frame_index",
                                          "image_path", "ood_score", "level"])
-    out_df.to_csv(args.out, index=False)
+    atomic_text_save(lambda f: out_df.to_csv(f, index=False), args.out)
     vc = out_df["level"].value_counts()
     print(f"\n[过滤] 完成: {args.out}")
     print(f"  NORMAL={vc.get('NORMAL', 0)}  WARN={vc.get('WARN', 0)}  "
@@ -138,7 +139,8 @@ def main():
                       out_df.loc[out_df["level"] == "ALERT", "frame_index"]))
         mask = [(_s, int(_f)) not in bad
                 for _s, _f in zip(base["session"], base["frame_index"])]
-        base.loc[mask].to_csv(args.clean_out, index=False)
+        clean_df = base.loc[mask]
+        atomic_text_save(lambda f: clean_df.to_csv(f, index=False), args.clean_out)
         print(f"[过滤] 干净 index 已写出: {args.clean_out} "
               f"({int(np.sum(mask))}/{len(base)} 行)")
     return 0

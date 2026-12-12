@@ -28,15 +28,26 @@ import sys
 import threading
 import time
 from collections import deque
-from ctypes import wintypes
+try:
+    from ctypes import wintypes
+except (ImportError, ValueError):
+    wintypes = None
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import cv2
-import keyboard
+try:
+    import keyboard
+except ImportError:
+    keyboard = None
 import numpy as np
 import torch
 
-from windows_capture import Frame, InternalCaptureControl, WindowsCapture
+try:
+    from windows_capture import Frame, InternalCaptureControl, WindowsCapture
+except ImportError:
+    Frame = None
+    InternalCaptureControl = None
+    WindowsCapture = None
 
 from model_v3 import DrivingNetV3
 from pipeline_v3 import DrivingPipelineV3, PipelineConfig
@@ -440,6 +451,8 @@ class TrajectoryOverlay:
             self.back = saved.get("cam_back", self.back)
             self.pitch_deg = saved.get("cam_pitch_deg", self.pitch_deg)
             self.fov_deg = saved.get("cam_fov_deg", self.fov_deg)
+        if keyboard is None:
+            raise RuntimeError("轨迹叠加层需要 keyboard 依赖（仅支持 Windows 实时运行）")
         keyboard.add_hotkey("f2", lambda: self._adj("pitch_deg", -0.5))
         keyboard.add_hotkey("f3", lambda: self._adj("pitch_deg", +0.5))
         keyboard.add_hotkey("f4", lambda: self._adj("h", -0.3))
@@ -623,6 +636,8 @@ class TrajectoryOverlay:
 
 def main():
     args = parse_args()
+    if keyboard is None or WindowsCapture is None:
+        raise RuntimeError("实时驾驶模式需要安装 keyboard 与 windows-capture（仅支持 Windows）")
 
     # ---- 模型目录容错：run_v3 未训练时回退到原版权重目录 ----
     import glob
@@ -1148,7 +1163,8 @@ def main():
         gamepad.reset()
         gamepad.update()
         capture_control.stop()
-        keyboard.unhook_all()
+        if keyboard is not None:
+            keyboard.unhook_all()
         if broadcaster is not None:
             broadcaster.close()
         print("\n已退出")

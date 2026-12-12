@@ -36,6 +36,7 @@ import pandas as pd
 import torch
 
 import train_v4 as t4
+from ckpt_utils import resolve_index_path
 from model_v4 import DrivingNetV4
 
 # 缓存 train_v4 原始会话标注，避免单次清空覆盖后丢失 FH4 dirty session 元信息
@@ -548,33 +549,6 @@ def build_sessions(df, dataset_dir):
                 pass
         reg[s] = (driver, wp_dirty)
     return reg
-
-
-def resolve_index_path(dataset_dir: str, index_file: str = "auto") -> str:
-    """auto 模式下优先选用最新且非空的 index_clean.csv，若已过期则告警回退 index.csv。"""
-    if index_file == "auto":
-        clean_path = os.path.join(dataset_dir, "index_clean.csv")
-        raw_path = os.path.join(dataset_dir, "index.csv")
-        if os.path.isfile(clean_path):
-            clean_empty = os.path.getsize(clean_path) == 0
-            stale = (
-                os.path.isfile(raw_path)
-                and os.path.getmtime(raw_path) > os.path.getmtime(clean_path)
-            )
-            if not clean_empty and not stale:
-                return clean_path
-            reason = "为空" if clean_empty else "早于 index.csv（可能已追加新帧）"
-            print(
-                f"[警告] {clean_path} {reason}，自动回退使用 {raw_path}；建议重跑 filter_ood_frames.py",
-                flush=True,
-            )
-            if os.path.isfile(raw_path):
-                return raw_path
-            return clean_path
-        return raw_path
-    if os.path.isabs(index_file):
-        return index_file
-    return os.path.join(dataset_dir, index_file)
 
 
 def align_temporal_columns_by_frame_index(df: pd.DataFrame, fps: float) -> pd.DataFrame:
