@@ -100,12 +100,16 @@ class SafetyFieldV5(SafetyFieldV4):
             else:
                 near_mask = (pts[:, 1] > 0.0) & (pts[:, 1] <= cfg.near_fwd_m)
                 if np.any(near_mask):
+                    ego_lat = float(np.nan_to_num(pts[near_mask, 0].mean(), nan=0.0))
                     rel_lat = float(np.nan_to_num(
                         (pts[:, 0] - c_lat[:n])[near_mask].mean(), nan=0.0
                     ))
                 else:
+                    ego_lat = float(np.nan_to_num(pts[0, 0], nan=0.0))
                     rel_lat = float(np.nan_to_num(pts[0, 0] - c_lat[0], nan=0.0))
-                lat_risk = float(np.clip(abs(rel_lat) / cfg.max_near_lat_m, 0.0, 1.0))
+                # 弯道时以走廊中心减缓误偏惩罚；直道时不受走廊中心估计噪声反向放大 lat_risk
+                eff_lat = min(abs(ego_lat), abs(rel_lat))
+                lat_risk = float(np.clip(eff_lat / cfg.max_near_lat_m, 0.0, 1.0))
                 lat_risk = float(np.clip(lat_risk * speed_gate, 0.0, 1.0))
 
             a_lat, _r_min = _curvature_lat_accel(pts, speed)

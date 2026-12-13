@@ -169,6 +169,16 @@ def test_p3_2_kmeans_and_safety_preset():
     check("默认 conf_weight 保持 0.0 兼容旧权重，预设启用 0.08",
           cfg_default.conf_weight == 0.0 and abs(cfg_mm.conf_weight - 0.08) < 1e-9)
 
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+        src_dir = os.path.join(td, "src")
+        dst_dir = os.path.join(td, "dst")
+        os.makedirs(src_dir, exist_ok=True)
+        os.makedirs(dst_dir, exist_ok=True)
+        ckpt_utils.atomic_json_save({"img_width": 320, "waypoint_norm_divisor": 50.0}, os.path.join(src_dir, "meta.json"))
+        dst_meta = tcp3.sync_base_meta_json(os.path.join(src_dir, "model_v4_39.pt"), dst_dir)
+        check("sync_base_meta_json 自动同步推理所需 meta.json",
+              dst_meta is not None and os.path.isfile(dst_meta))
+
 
 def test_p3_3_corridor_world_and_safety_v5():
     print("[P3-3] CorridorHeadV5 / CorridorWorldModelV5 与 SafetyFieldV5")
@@ -282,6 +292,7 @@ def test_p3_4_trained_weights_smoke(require_weights=False):
     print("[P3-4] P3 重训多模态与 V5 走廊权重冒烟")
     mm_ckpt = os.path.join(ROOT, "data", "models", "run_p3_multimodal", "model_v4_multimodal.pt")
     mm_meta = os.path.join(ROOT, "data", "models", "run_p3_multimodal", "multimodal_train_meta.json")
+    mm_infer_meta = os.path.join(ROOT, "data", "models", "run_p3_multimodal", "meta.json")
     corr_ckpt = os.path.join(ROOT, "data", "models", "run_v5_corridor", "corridor_head_v5.pt")
     corr_meta = os.path.join(ROOT, "data", "models", "run_v5_corridor", "corridor_train_meta.json")
 
@@ -292,6 +303,8 @@ def test_p3_4_trained_weights_smoke(require_weights=False):
             SKIP += 1
             print("  [SKIP] 尚未生成完整 P3 权重/元数据（传入 --require-weights 可强制失败）")
         return
+
+    check("run_p3_multimodal 目录自包含推理用 meta.json", os.path.isfile(mm_infer_meta))
 
     with open(mm_meta, encoding="utf-8") as f:
         m_info = json.load(f)
