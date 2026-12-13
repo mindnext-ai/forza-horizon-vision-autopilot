@@ -177,10 +177,12 @@ def test_p4_3_trained_weights_smoke(require_weights=False):
             print(f"  [SKIP] 当前走廊元数据尚未升级为 P4 路缘监督 ({meta.get('corridor_semantics')})")
         return
 
-    check("corridor_train_meta 记录路缘观测覆盖率 (>0.3) 与 SHA-256",
+    check("corridor_train_meta 记录路缘观测覆盖率 (>0.3)、cam_params 与 SHA-256",
           float(meta.get("val_drivable_obs_ratio", 0.0)) > 0.3
+          and isinstance(meta.get("cam_params"), dict)
+          and "cam_fov_deg" in meta["cam_params"]
           and meta.get("corridor_head_sha256") == ckpt_utils.file_sha256(corr_ckpt),
-          f"obs={meta.get('val_drivable_obs_ratio')}")
+          f"obs={meta.get('val_drivable_obs_ratio')}, cam={meta.get('cam_params')}")
 
     ch = cw5.CorridorHeadV5().eval()
     ch.load_state_dict(ckpt_utils.load_checkpoint_state_dict(corr_ckpt), strict=True)

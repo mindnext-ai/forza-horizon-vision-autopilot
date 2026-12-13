@@ -237,6 +237,24 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
+def sync_base_meta_json(base_ckpt: str, out_dir: str):
+    """从 base_ckpt 所在目录（或其上层）复制推理所需的 meta.json 到 out_dir，保证目录自包含。"""
+    base_dir = os.path.dirname(os.path.abspath(base_ckpt))
+    candidates = [
+        os.path.join(base_dir, "meta.json"),
+        os.path.normpath(os.path.join(base_dir, "..", "meta.json")),
+    ]
+    for src in candidates:
+        if os.path.isfile(src):
+            with open(src, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            dst = os.path.join(out_dir, "meta.json")
+            if os.path.abspath(src) != os.path.abspath(dst):
+                atomic_json_save(meta, dst)
+            return dst
+    return None
+
+
 def main():
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     args = parse_args()
@@ -376,6 +394,14 @@ def _train_locked(args):
     atomic_numpy_save(anchors, anchors_path)
     atomic_torch_save(model.state_dict(), mm_ckpt_path)
     atomic_torch_save(model.candidate_head.state_dict(), head_ckpt_path)
+    synced_meta = sync_base_meta_json(args.base_ckpt, args.out_dir)
+    sha_map = {
+        "anchors_kmeans.npy": file_sha256(anchors_path),
+        "model_v4_multimodal.pt": file_sha256(mm_ckpt_path),
+        "candidate_head.pt": file_sha256(head_ckpt_path),
+    }
+    if synced_meta and os.path.isfile(synced_meta):
+        sha_map["meta.json"] = file_sha256(synced_meta)
     atomic_json_save({
         "run_id": run_id,
         "base_ckpt": args.base_ckpt,
@@ -393,11 +419,7 @@ def _train_locked(args):
         "anchors_lat_span_m": round(lat_span_m, 2),
         "val_calibration": val_calib,
         "val_calibration_default_cmd": val_calib_cmd0,
-        "artifacts_sha256": {
-            "anchors_kmeans.npy": file_sha256(anchors_path),
-            "model_v4_multimodal.pt": file_sha256(mm_ckpt_path),
-            "candidate_head.pt": file_sha256(head_ckpt_path),
-        },
+        "artifacts_sha256": sha_map,
         "hist_tail": hist[-10:],
     }, meta_path)
     print(f"[P3-2] 多模态权重已原子发布至 {args.out_dir} (run_id={run_id})", flush=True)
