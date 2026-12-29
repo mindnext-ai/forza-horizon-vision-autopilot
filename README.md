@@ -139,7 +139,4 @@ python code-review/test_v4.py
 
 复现流程见 `fh4-data-collection-guide/` 与 `training-guide/`。
 
-## License
-
-本仓库代码采用 MIT 许可（见 `LICENSE`）；相关素材（字体、图表资源）遵循其各自许
 本仓库仅供学习研究，未经作者许可不得复制、商用或用于参赛。
